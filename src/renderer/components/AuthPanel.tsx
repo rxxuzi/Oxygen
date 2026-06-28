@@ -1,25 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuthStore } from '../stores/auth-store';
-import { FileInput } from './ui/FileInput';
 import {
     Shield,
     Cookie,
     KeyRound,
-    Upload,
     Save,
     Trash2,
-    CheckCircle,
-    XCircle,
-    Link,
-    Clock
+    Link as LinkIcon,
+    UploadCloud,
+    FileText,
+    Check,
+    Lock,
+    LogIn,
+    Loader2,
 } from 'lucide-react';
 
 export function AuthPanel() {
-    const { authEntries, loadAuthEntries, saveCookie, saveCredentials, deleteAuth } = useAuthStore();
+    const { authEntries, loadAuthEntries, saveCookie, saveCredentials, deleteAuth, loginCapture } =
+        useAuthStore();
+
+    // Which "add" form is showing
+    const [tab, setTab] = useState<'cookie' | 'pass'>('cookie');
 
     // Cookie form state
     const [cookieUrl, setCookieUrl] = useState('');
     const [cookieFile, setCookieFile] = useState<File | null>(null);
+    const [dragOver, setDragOver] = useState(false);
+    const [capturing, setCapturing] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     // Password form state
     const [passUrl, setPassUrl] = useState('');
@@ -81,193 +89,299 @@ export function AuthPanel() {
         }
     };
 
-    const formatDate = (dateString: string) => {
-        const date = new Date(dateString);
-        return date.toLocaleDateString();
+    const handleLoginCapture = async () => {
+        if (!cookieUrl) {
+            alert('Enter the website URL first');
+            return;
+        }
+        setCapturing(true);
+        const res = await loginCapture(cookieUrl);
+        setCapturing(false);
+        if (res.success) {
+            alert(`Saved ${res.count} cookies for ${res.domain}`);
+            setCookieUrl('');
+            loadAuthEntries();
+        } else {
+            alert(
+                'No cookies were captured. Log in to the site, then close the browser window to save.'
+            );
+        }
     };
 
-    return (
-        <div className="relative w-full h-full p-10 overflow-y-auto overflow-x-hidden scrollbar-panel max-md:px-4 max-md:py-6 max-[480px]:px-3 max-[480px]:py-4">
-            <div className="w-full max-w-[800px] mx-auto animate-fade-in-up">
-                <div className="w-full">
-                    {/* Cookie Authentication Section */}
-                    <div className="mb-8 pb-8 border-b border-white/[0.04] last:mb-0 last:pb-0 last:border-b-0">
-                        <div className="flex items-center gap-2 mb-5">
-                            <div className="text-white/40 text-lg">
-                                <Cookie size={20} />
-                            </div>
-                            <h2 className="text-[11px] font-semibold text-white/50 tracking-[0.08em] uppercase">Cookie Authentication</h2>
-                        </div>
+    const handleDrop = (e: React.DragEvent) => {
+        e.preventDefault();
+        setDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) setCookieFile(file);
+    };
 
-                        <form onSubmit={handleCookieSubmit} className="flex flex-col gap-5">
-                            <div className="flex flex-col gap-2 w-full">
-                                <label className="text-[13px] font-medium text-white/70 tracking-[0.01em]">Website URL</label>
+    const formatDate = (dateString: string) => new Date(dateString).toLocaleDateString();
+
+    const tabs = [
+        { id: 'cookie' as const, label: 'Cookie', icon: Cookie },
+        { id: 'pass' as const, label: 'Password', icon: KeyRound },
+    ];
+
+    return (
+        <div className="flex flex-col gap-5">
+            {/* Add authentication */}
+            <div className="glass-card rounded-lg overflow-hidden">
+                <div className="flex items-start gap-3 p-6 pb-5 border-b border-white/[0.05]">
+                    <div className="shrink-0 w-9 h-9 rounded-lg grid place-items-center bg-blue-500/12 text-blue-400 ring-1 ring-blue-400/15">
+                        <Shield className="w-[18px] h-[18px]" />
+                    </div>
+                    <div className="min-w-0">
+                        <h3 className="text-[15px] font-semibold text-white/90 tracking-tight leading-none">Add authentication</h3>
+                        <p className="mt-1.5 text-[12.5px] text-white/40 leading-relaxed">
+                            Stored locally on this device and applied automatically to matching sites.
+                        </p>
+                    </div>
+                </div>
+
+                <div className="p-6">
+                    {/* Segmented control */}
+                    <div className="inline-flex p-1 gap-1 rounded-lg bg-black/25 border border-white/[0.06] mb-6">
+                        {tabs.map((t) => {
+                            const Icon = t.icon;
+                            const isActive = tab === t.id;
+                            return (
+                                <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => setTab(t.id)}
+                                    className={`tactile flex items-center gap-2 h-8 px-4 rounded-md text-[13px] font-medium ${
+                                        isActive ? 'bg-white/[0.09] text-white' : 'text-white/45 hover:text-white/80'
+                                    }`}
+                                >
+                                    <Icon className="w-[14px] h-[14px]" />
+                                    {t.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {tab === 'cookie' ? (
+                        <form onSubmit={handleCookieSubmit} className="flex flex-col gap-5 animate-fade-in-up-fast">
+                            <div className="flex flex-col gap-2">
+                                <label className="text-[13px] font-medium text-white/70">Website URL</label>
                                 <div className="relative flex items-center">
-                                    <Link size={16} className="absolute left-4 text-white/40 z-[1]" />
+                                    <LinkIcon className="absolute left-4 w-4 h-4 text-white/35" />
                                     <input
                                         type="url"
-                                        placeholder="https://example.com"
+                                        placeholder="https://youtube.com"
                                         value={cookieUrl}
                                         onChange={(e) => setCookieUrl(e.target.value)}
-                                        className="w-full h-11 bg-white/[0.04] border border-white/[0.08] rounded-[10px] pl-11 pr-4 text-sm text-white/90 transition-all duration-200 font-[inherit] font-normal hover:bg-white/[0.06] hover:border-white/[0.12] focus:outline-none focus:bg-white/[0.08] focus:border-blue-500/50 focus:shadow-[0_0_0_3px_rgba(59,130,246,0.15)] placeholder:text-white/30"
+                                        className="glass-input h-11 rounded-lg pl-11 pr-4 text-sm text-white/90 w-full placeholder:text-white/25"
                                         required
                                     />
                                 </div>
                             </div>
 
-                            <div className="flex flex-col gap-2 w-full">
-                                <label className="text-[13px] font-medium text-white/70 tracking-[0.01em]">Cookies File</label>
-                                <div className="w-full">
-                                    <FileInput
-                                        accept=".txt"
-                                        onFileSelect={setCookieFile}
-                                        buttonText="Choose File"
-                                        fileName={cookieFile?.name}
-                                    />
-                                </div>
-                                <div className="text-xs text-white/40 leading-relaxed">
-                                    Export cookies from your browser in Netscape format
-                                </div>
+                            <button
+                                type="button"
+                                onClick={handleLoginCapture}
+                                disabled={!cookieUrl || capturing}
+                                className="btn-primary tactile flex items-center justify-center gap-2 w-full h-11 rounded-lg text-sm font-semibold text-white disabled:text-white/25"
+                            >
+                                {capturing ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        Waiting for login…
+                                    </>
+                                ) : (
+                                    <>
+                                        <LogIn className="w-4 h-4" />
+                                        Log in &amp; capture automatically
+                                    </>
+                                )}
+                            </button>
+                            <p className="-mt-2 text-[12px] text-white/40 leading-relaxed">
+                                Opens the site in a window. Log in, then close it — Oxygen saves the
+                                cookies for you. No manual export needed.
+                            </p>
+
+                            <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-white/25">
+                                <span className="h-px flex-1 bg-white/[0.08]" />
+                                or upload a file
+                                <span className="h-px flex-1 bg-white/[0.08]" />
                             </div>
 
-                            <button type="submit" className="flex items-center justify-center gap-2 w-full h-11 bg-white/[0.04] border border-white/[0.08] rounded-[10px] text-white/70 text-sm font-medium cursor-pointer transition-all duration-200 font-[inherit] hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/90 active:scale-[0.98]">
-                                <Upload size={16} />
-                                Upload Cookies
+                            <div className="flex flex-col gap-2">
+                                <label className="text-[13px] font-medium text-white/70">Cookies file</label>
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept=".txt"
+                                    className="sr-only"
+                                    onChange={(e) => setCookieFile(e.target.files?.[0] || null)}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    onDragOver={(e) => {
+                                        e.preventDefault();
+                                        setDragOver(true);
+                                    }}
+                                    onDragLeave={() => setDragOver(false)}
+                                    onDrop={handleDrop}
+                                    className={`tactile group flex items-center gap-3 w-full rounded-lg border border-dashed px-4 py-4 text-left transition-colors ${
+                                        dragOver
+                                            ? 'border-blue-400/50 bg-blue-500/10'
+                                            : cookieFile
+                                            ? 'border-emerald-400/30 bg-emerald-500/[0.06]'
+                                            : 'border-white/[0.12] bg-white/[0.02] hover:bg-white/[0.04] hover:border-white/20'
+                                    }`}
+                                >
+                                    <div className={`shrink-0 w-9 h-9 rounded-lg grid place-items-center ${cookieFile ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.05] text-white/45'}`}>
+                                        {cookieFile ? <Check className="w-[18px] h-[18px]" /> : <UploadCloud className="w-[18px] h-[18px]" />}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        {cookieFile ? (
+                                            <>
+                                                <div className="text-sm text-white/90 truncate flex items-center gap-1.5">
+                                                    <FileText className="w-3.5 h-3.5 text-white/40 shrink-0" />
+                                                    {cookieFile.name}
+                                                </div>
+                                                <div className="text-[12px] text-emerald-300/80 mt-0.5">Ready to upload · click to replace</div>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div className="text-sm text-white/75">Click to choose, or drop a file here</div>
+                                                <div className="text-[12px] text-white/40 mt-0.5">Netscape-format cookies exported from your browser</div>
+                                            </>
+                                        )}
+                                    </div>
+                                </button>
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={!cookieUrl || !cookieFile}
+                                className="btn-primary tactile flex items-center justify-center gap-2 w-full h-11 rounded-lg text-sm font-semibold text-white disabled:text-white/25"
+                            >
+                                <UploadCloud className="w-4 h-4" />
+                                Save cookie
                             </button>
                         </form>
-                    </div>
-
-                    {/* Password Authentication Section */}
-                    <div className="mb-8 pb-8 border-b border-white/[0.04] last:mb-0 last:pb-0 last:border-b-0">
-                        <div className="flex items-center gap-2 mb-5">
-                            <div className="text-white/40 text-lg">
-                                <KeyRound size={20} />
-                            </div>
-                            <h2 className="text-[11px] font-semibold text-white/50 tracking-[0.08em] uppercase">Password Authentication</h2>
-                        </div>
-
-                        <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-5">
-                            <div className="flex flex-col gap-2 w-full">
-                                <label className="text-[13px] font-medium text-white/70 tracking-[0.01em]">Website URL</label>
+                    ) : (
+                        <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-5 animate-fade-in-up-fast">
+                            <div className="flex flex-col gap-2">
+                                <label className="text-[13px] font-medium text-white/70">Website URL</label>
                                 <div className="relative flex items-center">
-                                    <Link size={16} className="absolute left-4 text-white/40 z-[1] max-[480px]:hidden" />
+                                    <LinkIcon className="absolute left-4 w-4 h-4 text-white/35" />
                                     <input
                                         type="url"
                                         placeholder="https://example.com"
                                         value={passUrl}
                                         onChange={(e) => setPassUrl(e.target.value)}
-                                        className="w-full h-11 bg-white/[0.04] border border-white/[0.08] rounded-[10px] pl-11 pr-4 text-sm text-white/90 transition-all duration-200 font-[inherit] font-normal hover:bg-white/[0.06] hover:border-white/[0.12] focus:outline-none focus:bg-white/[0.08] focus:border-blue-500/50 focus:shadow-[0_0_0_3px_rgba(59,130,246,0.15)] placeholder:text-white/30 max-[480px]:pl-4"
+                                        className="glass-input h-11 rounded-lg pl-11 pr-4 text-sm text-white/90 w-full placeholder:text-white/25"
                                         required
                                     />
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
-                                <div className="flex flex-col gap-2 w-full">
-                                    <label className="text-[13px] font-medium text-white/70 tracking-[0.01em]">Username</label>
+                                <div className="flex flex-col gap-2">
+                                    <label className="text-[13px] font-medium text-white/70">Username</label>
                                     <input
                                         type="text"
                                         placeholder="Enter username"
                                         value={username}
                                         onChange={(e) => setUsername(e.target.value)}
-                                        className="w-full h-11 bg-white/[0.04] border border-white/[0.08] rounded-[10px] px-4 text-sm text-white/90 transition-all duration-200 font-[inherit] font-normal hover:bg-white/[0.06] hover:border-white/[0.12] focus:outline-none focus:bg-white/[0.08] focus:border-blue-500/50 focus:shadow-[0_0_0_3px_rgba(59,130,246,0.15)] placeholder:text-white/30"
+                                        className="glass-input h-11 rounded-lg px-4 text-sm text-white/90 w-full placeholder:text-white/25"
                                         required
                                     />
                                 </div>
 
-                                <div className="flex flex-col gap-2 w-full">
-                                    <label className="text-[13px] font-medium text-white/70 tracking-[0.01em]">Password</label>
-                                    <input
-                                        type="password"
-                                        placeholder="Enter password"
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        className="w-full h-11 bg-white/[0.04] border border-white/[0.08] rounded-[10px] px-4 text-sm text-white/90 transition-all duration-200 font-[inherit] font-normal hover:bg-white/[0.06] hover:border-white/[0.12] focus:outline-none focus:bg-white/[0.08] focus:border-blue-500/50 focus:shadow-[0_0_0_3px_rgba(59,130,246,0.15)] placeholder:text-white/30"
-                                        required
-                                    />
+                                <div className="flex flex-col gap-2">
+                                    <label className="text-[13px] font-medium text-white/70">Password</label>
+                                    <div className="relative flex items-center">
+                                        <Lock className="absolute left-4 w-4 h-4 text-white/35" />
+                                        <input
+                                            type="password"
+                                            placeholder="Enter password"
+                                            value={password}
+                                            onChange={(e) => setPassword(e.target.value)}
+                                            className="glass-input h-11 rounded-lg pl-11 pr-4 text-sm text-white/90 w-full placeholder:text-white/25"
+                                            required
+                                        />
+                                    </div>
                                 </div>
                             </div>
 
-                            <button type="submit" className="flex items-center justify-center gap-2 w-full h-11 bg-white/[0.04] border border-white/[0.08] rounded-[10px] text-white/70 text-sm font-medium cursor-pointer transition-all duration-200 font-[inherit] hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/90 active:scale-[0.98]">
-                                <Save size={16} />
-                                Save Credentials
+                            <button
+                                type="submit"
+                                disabled={!passUrl || !username || !password}
+                                className="btn-primary tactile flex items-center justify-center gap-2 w-full h-11 rounded-lg text-sm font-semibold text-white disabled:text-white/25"
+                            >
+                                <Save className="w-4 h-4" />
+                                Save credentials
                             </button>
                         </form>
-                    </div>
+                    )}
+                </div>
+            </div>
 
-                    {/* Saved Authentication Section */}
-                    <div className="mb-8 pb-8 border-b border-white/[0.04] last:mb-0 last:pb-0 last:border-b-0">
-                        <div className="flex items-center gap-2 mb-5">
-                            <div className="text-white/40 text-lg">
-                                <Shield size={20} />
-                            </div>
-                            <h2 className="text-[11px] font-semibold text-white/50 tracking-[0.08em] uppercase">Saved Authentication</h2>
+            {/* Saved */}
+            <div className="glass-card rounded-lg p-6">
+                <div className="flex items-center gap-2 mb-5">
+                    <Shield className="w-4 h-4 text-white/40" />
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Saved</span>
+                    {authEntries.length > 0 && (
+                        <span className="text-[11px] font-medium text-white/40 tabular-nums bg-white/[0.06] rounded-full px-2 py-0.5">
+                            {authEntries.length}
+                        </span>
+                    )}
+                </div>
+
+                {authEntries.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-12 text-center">
+                        <div className="w-12 h-12 rounded-lg grid place-items-center bg-white/[0.03] mb-4">
+                            <Shield className="w-6 h-6 text-white/15" />
                         </div>
+                        <div className="text-sm font-medium text-white/60 mb-1">Nothing saved yet</div>
+                        <div className="text-[13px] text-white/35">Add a cookie or password above to get started</div>
+                    </div>
+                ) : (
+                    <div className="flex flex-col gap-2">
+                        {authEntries.map((entry) => {
+                            const isCookie = entry.type === 'cookie';
+                            const ok = entry.status === 'success';
+                            return (
+                                <div
+                                    key={`${entry.domain}-${entry.type}`}
+                                    className="group flex items-center gap-3.5 rounded-lg border border-white/[0.05] bg-white/[0.015] px-3.5 py-3 hover:bg-white/[0.03] transition-colors"
+                                >
+                                    <div className={`shrink-0 w-9 h-9 rounded-lg grid place-items-center ${
+                                        isCookie ? 'bg-blue-500/12 text-blue-300' : 'bg-amber-500/12 text-amber-300'
+                                    }`}>
+                                        {isCookie ? <Cookie className="w-[18px] h-[18px]" /> : <KeyRound className="w-[18px] h-[18px]" />}
+                                    </div>
 
-                        <div className="flex flex-col gap-3">
-                            {authEntries.length === 0 ? (
-                                <div className="flex flex-col items-center justify-center py-[60px] px-5 text-center">
-                                    <Shield size={48} className="text-white/20 mb-4" />
-                                    <div className="text-base font-medium text-white/70 mb-2">No authentication entries</div>
-                                    <div className="text-sm text-white/40">Add cookie or password authentication above</div>
-                                </div>
-                            ) : (
-                                authEntries.map((entry) => (
-                                    <div key={`${entry.domain}-${entry.type}`} className="flex items-start gap-4 p-4 bg-white/[0.02] border border-white/[0.06] rounded-xl transition-all duration-200 hover:bg-white/[0.04] hover:border-white/[0.08] max-md:p-3 max-[480px]:gap-3">
-                                        <div className="shrink-0 mt-0.5">
-                                            {entry.status === 'success' ? (
-                                                <CheckCircle size={20} className="text-green-500/80" />
-                                            ) : (
-                                                <XCircle size={20} className="text-red-500/80" />
-                                            )}
-                                        </div>
-
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex justify-between items-start gap-4 mb-2 max-md:flex-col max-md:gap-2 max-md:items-stretch">
-                                                <div className="text-sm font-medium text-white/90 font-mono overflow-hidden text-ellipsis whitespace-nowrap flex-1 min-w-0 max-[480px]:text-[13px]">
-                                                    {entry.domain}
-                                                </div>
-                                                <div className="flex items-center gap-1 text-xs text-white/60 bg-white/5 border border-white/[0.08] rounded-md px-2 py-1 whitespace-nowrap max-md:self-start">
-                                                    {entry.type === 'cookie' ? (
-                                                        <>
-                                                            <Cookie size={12} />
-                                                            Cookie
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <KeyRound size={12} />
-                                                            Password
-                                                        </>
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            <div className="flex justify-between items-center gap-4 max-md:flex-col max-md:items-stretch max-md:gap-1">
-                                                <div className="flex items-center gap-1 text-xs text-white/40 whitespace-nowrap">
-                                                    <Clock size={12} />
-                                                    {formatDate(entry.createdAt)}
-                                                </div>
-                                                <div className="text-xs text-white/50 font-medium text-right max-md:text-left">
-                                                    {entry.status === 'success' ? 'Active' : 'Error'}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="shrink-0">
-                                            <button
-                                                onClick={() => handleDelete(entry.domain, entry.type)}
-                                                className="flex items-center justify-center w-9 h-9 bg-red-500/10 border border-red-500/20 rounded-lg text-red-500/80 cursor-pointer transition-all duration-200 hover:bg-red-500/15 hover:border-red-500/30 hover:text-red-500/90 hover:-translate-y-px active:scale-95"
-                                                title={`Delete ${entry.type} for ${entry.domain}`}
-                                            >
-                                                <Trash2 size={16} />
-                                            </button>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="text-sm font-medium text-white/90 font-mono truncate">{entry.domain}</div>
+                                        <div className="flex items-center gap-1.5 text-[12px] text-white/40 tabular-nums mt-0.5">
+                                            <span className={`inline-block w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-400' : 'bg-red-400'}`} />
+                                            <span className={ok ? 'text-white/45' : 'text-red-400/80'}>{ok ? 'Active' : 'Error'}</span>
+                                            <span className="text-white/15">·</span>
+                                            <span>{isCookie ? 'Cookie' : 'Password'}</span>
+                                            <span className="text-white/15">·</span>
+                                            <span>{formatDate(entry.createdAt)}</span>
                                         </div>
                                     </div>
-                                ))
-                            )}
-                        </div>
+
+                                    <button
+                                        onClick={() => handleDelete(entry.domain, entry.type)}
+                                        className="tactile shrink-0 grid place-items-center w-9 h-9 rounded-lg text-white/35 hover:text-red-400 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                        title={`Delete ${entry.type} for ${entry.domain}`}
+                                    >
+                                        <Trash2 className="w-[16px] h-[16px]" />
+                                    </button>
+                                </div>
+                            );
+                        })}
                     </div>
-                </div>
+                )}
             </div>
         </div>
     );

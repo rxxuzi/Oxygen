@@ -9,6 +9,7 @@ interface AuthStore {
     saveCredentials: (url: string, username: string, password: string) => Promise<boolean>;
     deleteAuth: (domain: string, type: 'cookie' | 'pass') => Promise<boolean>;
     getAuthForUrl: (url: string) => Promise<AuthData>;
+    loginCapture: (url: string) => Promise<{ success: boolean; count: number; domain: string }>;
 }
 
 export const useAuthStore = create<AuthStore>((set, _get) => ({
@@ -63,6 +64,15 @@ export const useAuthStore = create<AuthStore>((set, _get) => ({
         } catch (error) {
             console.error('Failed to get auth:', error);
             return {};
+        }
+    },
+
+    loginCapture: async (url: string) => {
+        try {
+            return await window.electron.invoke(IPC_CHANNELS.AUTH_LOGIN_CAPTURE, url);
+        } catch (error) {
+            console.error('Failed to capture login cookies:', error);
+            return { success: false, count: 0, domain: '' };
         }
     },
 }));

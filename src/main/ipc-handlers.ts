@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell, BrowserWindow } from 'electron';
+import { ipcMain, dialog, shell, BrowserWindow, Notification, session } from 'electron';
 import { Downloader } from './downloader';
 import { ConfigManager } from './config';
 import { AuthManager } from './auth-manager';
@@ -13,11 +13,42 @@ export function setupIpcHandlers(configManager: ConfigManager, authManager: Auth
     const fileManager = new FileManager();
     const libraryManager = new LibraryManager();
 
+    // Show a desktop notification (gated by the user's setting). Clicking it
+    // focuses the app window.
+    const notify = (title: string, body: string) => {
+        if (!configManager.getSettings().notifications) return;
+        if (!Notification.isSupported()) return;
+        try {
+            const n = new Notification({ title, body });
+            n.on('click', () => {
+                const win = BrowserWindow.getAllWindows()[0];
+                if (win) {
+                    if (win.isMinimized()) win.restore();
+                    win.focus();
+                }
+            });
+            n.show();
+        } catch (error) {
+            console.warn('Failed to show notification:', error);
+        }
+    };
+
     // Download handlers
-    ipcMain.handle(IPC_CHANNELS.DOWNLOAD_START, async (event, url: string, options: DownloadOptions) => {
+    ipcMain.handle(IPC_CHANNELS.DOWNLOAD_START, async (event, id: string, url: string, options: DownloadOptions) => {
         try {
             const window = BrowserWindow.fromWebContents(event.sender);
             if (!window) throw new Error('Window not found');
+
+            // Auto-apply a saved cookie for this site if the caller didn't pass one.
+            // Age-restricted / login-gated videos (e.g. YouTube "Sign in to confirm
+            // your age") only download when authenticated cookies are supplied.
+            if (!options.cookieFile) {
+                const savedCookie = await authManager.getCookieForUrl(url);
+                if (savedCookie) {
+                    options = { ...options, cookieFile: savedCookie };
+                    console.warn(`[Download] Using saved cookie: ${savedCookie}`);
+                }
+            }
 
             const mode = options.powerMode ? 'Power Mode' : 'Normal';
             const format = options.audioOnly ? `audio(${options.audioFormat})` : `video(${options.videoFormat})`;
@@ -27,7 +58,7 @@ export function setupIpcHandlers(configManager: ConfigManager, authManager: Auth
                 ? downloader.downloadWithPowerMode.bind(downloader)
                 : downloader.download.bind(downloader);
 
-            const result = await download(url, options, (progress) => {
+            const result = await download(id, url, options, (progress) => {
                 // Check if window is still available before sending progress
                 if (window && !window.isDestroyed()) {
                     // Normalize Unicode characters in filename for IPC transmission
@@ -35,7 +66,9 @@ export function setupIpcHandlers(configManager: ConfigManager, authManager: Auth
                         ...progress,
                         filename: progress.filename ? progress.filename.normalize('NFC') : progress.filename
                     };
-                    window.webContents.send(IPC_CHANNELS.DOWNLOAD_PROGRESS, normalizedProgress);
+                    // Tag progress with the download id so the renderer can route
+                    // it to the correct entry when multiple downloads run at once.
+                    window.webContents.send(IPC_CHANNELS.DOWNLOAD_PROGRESS, id, normalizedProgress);
                 }
             });
 
@@ -59,6 +92,8 @@ export function setupIpcHandlers(configManager: ConfigManager, authManager: Auth
                 }
             }
 
+            notify('Download complete', result.filename || url);
+
             return result;
         } catch (error: any) {
             // Save failed log
@@ -70,12 +105,18 @@ export function setupIpcHandlers(configManager: ConfigManager, authManager: Auth
                 error: error.message
             });
 
+            notify('Download failed', error.message || url);
+
             throw error;
         }
     });
 
-    ipcMain.handle(IPC_CHANNELS.DOWNLOAD_CANCEL, async () => {
-        downloader.cancel();
+    ipcMain.handle(IPC_CHANNELS.DOWNLOAD_CANCEL, async (_, id?: string) => {
+        if (id) {
+            downloader.cancel(id);
+        } else {
+            downloader.cancelAll();
+        }
     });
 
     // Settings handlers
@@ -130,6 +171,53 @@ export function setupIpcHandlers(configManager: ConfigManager, authManager: Auth
 
     ipcMain.handle(IPC_CHANNELS.AUTH_GET, async (_, domain: string) => {
         return authManager.getAuthForDomain(domain);
+    });
+
+    // Open an in-app browser so the user can log in to a site; when they close
+    // the window we harvest the session cookies and save them for yt-dlp.
+    ipcMain.handle(IPC_CHANNELS.AUTH_LOGIN_CAPTURE, async (event, siteUrl: string) => {
+        return new Promise((resolve) => {
+            // Persisted partition so the login survives across captures and the
+            // cookies remain readable after the window closes.
+            const partition = 'persist:oxygen-login';
+            const ses = session.fromPartition(partition);
+            const parent = BrowserWindow.fromWebContents(event.sender) || undefined;
+
+            const win = new BrowserWindow({
+                width: 1100,
+                height: 820,
+                show: true,
+                parent,
+                title: 'Log in, then close this window to save cookies — Oxygen',
+                autoHideMenuBar: true,
+                webPreferences: {
+                    partition,
+                    sandbox: false,
+                    contextIsolation: true,
+                    nodeIntegration: false,
+                },
+            });
+
+            // Modern UA so sites don't serve a degraded/blocked login page.
+            win.webContents.setUserAgent(
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            );
+            win.loadURL(siteUrl).catch(() => {});
+
+            let settled = false;
+            win.on('closed', async () => {
+                if (settled) return;
+                settled = true;
+                try {
+                    const cookies = await ses.cookies.get({});
+                    const result = await authManager.saveBrowserCookies(siteUrl, cookies);
+                    resolve(result);
+                } catch (error) {
+                    console.warn('Failed to capture cookies:', error);
+                    resolve({ success: false, count: 0, domain: '' });
+                }
+            });
+        });
     });
 
     // Logs handlers

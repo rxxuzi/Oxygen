@@ -11,7 +11,8 @@
     "scripts/electron-entry.js",
     "dist/**/*",
     "!dist/**/*.map",
-    "package.json"
+    "package.json",
+    "resources/icons/**"
   ],
   "extraResources": [
     {
@@ -34,7 +35,7 @@
     "icon": "resources/icons/icon.ico",
     "publisherName": "rxxuzi",
     "requestedExecutionLevel": "asInvoker",
-    "signAndEditExecutable": false,
+    "signAndEditExecutable": true,
     "artifactName": "${productName}.${ext}",
     "forceCodeSigning": false
   },

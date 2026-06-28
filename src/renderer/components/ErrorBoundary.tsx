@@ -26,15 +26,15 @@ export class ErrorBoundary extends React.Component<Props, State> {
     render() {
         if (this.state.hasError) {
             return (
-                <div className="flex items-center justify-center min-h-screen bg-black text-white">
-                    <div className="text-center p-8">
-                        <h1 className="text-2xl font-bold mb-4">Something went wrong</h1>
-                        <p className="text-zinc-400 mb-4">
+                <div className="flex items-center justify-center min-h-screen bg-[#06070a] text-white px-6">
+                    <div className="glass-panel rounded-lg p-8 max-w-md w-full text-center animate-fade-in-up">
+                        <h1 className="text-xl font-semibold tracking-tight mb-2">Something went wrong</h1>
+                        <p className="text-[13px] text-white/45 mb-6 break-words">
                             {this.state.error?.message || 'An unexpected error occurred'}
                         </p>
                         <button
                             onClick={() => this.setState({ hasError: false, error: undefined })}
-                            className="px-4 py-2 bg-zinc-800 text-white rounded hover:bg-zinc-700 transition-colors"
+                            className="btn-primary h-11 px-6 rounded-lg text-sm font-semibold text-white"
                         >
                             Try Again
                         </button>

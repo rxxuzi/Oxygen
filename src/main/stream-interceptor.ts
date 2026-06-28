@@ -143,10 +143,19 @@ export class StreamInterceptor {
         const count = this.streams.filter((s) => s.type === 'm3u8').length;
         this.log(`Done: ${count} m3u8 stream(s) captured`);
 
-        // Close browser immediately
+        // Close the browser window immediately, but KEEP the captured streams
+        // so the caller can still read them via getBestM3U8()/getFoundStreams().
+        // (destroy() also wipes this.streams, which would lose the result.)
         if (count > 0) {
-            this.destroy();
+            this.closeWindow();
         }
+    }
+
+    private closeWindow(): void {
+        if (this.window && !this.window.isDestroyed()) {
+            this.window.close();
+        }
+        this.window = null;
     }
 
     private isStreamUrl(url: string): boolean {
@@ -198,10 +207,7 @@ export class StreamInterceptor {
     }
 
     destroy(): void {
-        if (this.window && !this.window.isDestroyed()) {
-            this.window.close();
-        }
-        this.window = null;
+        this.closeWindow();
         this.streams = [];
     }
 }

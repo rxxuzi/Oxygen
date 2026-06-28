@@ -1,5 +1,6 @@
-import React, { forwardRef } from 'react';
-import { ChevronDownIcon } from './OxygenIcon';
+import React from 'react';
+import * as SelectPrimitive from '@radix-ui/react-select';
+import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 export interface SelectOption {
@@ -8,65 +9,83 @@ export interface SelectOption {
     disabled?: boolean;
 }
 
-interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
-    label?: string;
+interface SelectProps {
+    value: string;
+    onValueChange: (value: string) => void;
     options: SelectOption[];
-    error?: boolean;
-    helperText?: string;
+    placeholder?: string;
+    disabled?: boolean;
+    /** Extra classes for the trigger button. */
+    className?: string;
+    'aria-label'?: string;
 }
 
-export const Select = forwardRef<HTMLSelectElement, SelectProps>(
-    ({ label, options, error, helperText, className = '', id, ...props }, ref) => {
-        const selectId = id || `select-${Math.random().toString(36).substr(2, 9)}`;
-
-        return (
-            <div className="w-full">
-                {label && (
-                    <label htmlFor={selectId} className="block text-sm font-medium text-zinc-300 mb-1.5">
-                        {label}
-                    </label>
+/**
+ * Fully styled, accessible dropdown built on Radix Select. Unlike a native
+ * <select>, the popup list is rendered by us (in a portal), so it matches the
+ * app's flat dark theme instead of falling back to the unstyleable OS menu.
+ */
+export function Select({
+    value,
+    onValueChange,
+    options,
+    placeholder,
+    disabled,
+    className,
+    'aria-label': ariaLabel,
+}: SelectProps) {
+    return (
+        <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
+            <SelectPrimitive.Trigger
+                aria-label={ariaLabel}
+                className={cn(
+                    'glass-input tactile group flex items-center justify-between gap-2 h-11 w-full rounded-lg px-4 text-sm text-white/85 outline-none',
+                    'disabled:opacity-40 disabled:cursor-not-allowed data-[state=open]:border-blue-500/60',
+                    className
                 )}
-                <div className="relative">
-                    <select
-                        ref={ref}
-                        id={selectId}
-                        className={cn(
-                            "flex h-9 w-full rounded-md border border-zinc-700/50 bg-zinc-900/50 px-3 py-1 pr-10 text-sm shadow-sm transition-all duration-200",
-                            "focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:ring-offset-0 focus:border-blue-400/50",
-                            "disabled:cursor-not-allowed disabled:opacity-50",
-                            "appearance-none cursor-pointer hover:bg-zinc-800/60 hover:border-zinc-600/70 backdrop-blur-sm text-zinc-100",
-                            error && "border-red-500 focus:ring-red-500",
-                            className
-                        )}
-                        {...props}
-                    >
-                        {options.map(option => (
-                            <option
-                                key={option.value}
-                                value={option.value}
-                                disabled={option.disabled}
-                                className="bg-zinc-900 text-zinc-100"
+            >
+                <SelectPrimitive.Value placeholder={placeholder} />
+                <SelectPrimitive.Icon asChild>
+                    <ChevronDown className="w-4 h-4 shrink-0 text-white/40 transition-transform duration-200 group-data-[state=open]:rotate-180" />
+                </SelectPrimitive.Icon>
+            </SelectPrimitive.Trigger>
+
+            <SelectPrimitive.Portal>
+                <SelectPrimitive.Content
+                    position="popper"
+                    sideOffset={6}
+                    className={cn(
+                        'glass-panel z-[10050] overflow-hidden rounded-lg p-1',
+                        'min-w-[var(--radix-select-trigger-width)] max-h-[var(--radix-select-content-available-height)]',
+                        'data-[state=open]:animate-in data-[state=closed]:animate-out',
+                        'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+                        'data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95',
+                        'data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1'
+                    )}
+                >
+                    <SelectPrimitive.Viewport className="p-0.5">
+                        {options.map((opt) => (
+                            <SelectPrimitive.Item
+                                key={opt.value}
+                                value={opt.value}
+                                disabled={opt.disabled}
+                                className={cn(
+                                    'relative flex items-center h-9 pl-3 pr-8 rounded-md text-[13px] text-white/70 cursor-pointer outline-none select-none',
+                                    'transition-colors duration-100',
+                                    'data-[highlighted]:bg-white/[0.07] data-[highlighted]:text-white',
+                                    'data-[state=checked]:text-white data-[state=checked]:font-medium',
+                                    'data-[disabled]:opacity-40 data-[disabled]:pointer-events-none'
+                                )}
                             >
-                                {option.label}
-                            </option>
+                                <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
+                                <SelectPrimitive.ItemIndicator className="absolute right-2.5 flex items-center">
+                                    <Check className="w-3.5 h-3.5 text-blue-400" />
+                                </SelectPrimitive.ItemIndicator>
+                            </SelectPrimitive.Item>
                         ))}
-                    </select>
-                    <ChevronDownIcon 
-                        className="absolute right-3 top-1/2 transform -translate-y-1/2 text-zinc-400 pointer-events-none" 
-                        size={16} 
-                    />
-                </div>
-                {helperText && (
-                    <p className={cn(
-                        "text-xs mt-1",
-                        error ? 'text-red-500' : 'text-zinc-400'
-                    )}>
-                        {helperText}
-                    </p>
-                )}
-            </div>
-        );
-    }
-);
-
-Select.displayName = 'Select';
+                    </SelectPrimitive.Viewport>
+                </SelectPrimitive.Content>
+            </SelectPrimitive.Portal>
+        </SelectPrimitive.Root>
+    );
+}

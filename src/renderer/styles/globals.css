@@ -4,217 +4,173 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 5.9% 10%;
     --radius: 0.5rem;
 
-    --blue-200: 213.1 93.9% 67.8%;
-    --blue-400: 217.2 91.2% 73%;
-    --blue-600: 217.2 91.2% 59.8%;
-    --blue-700: 221.2 83.2% 53.3%;
-
-    --yellow-600: 45 93.4% 47.5%;
-    --green-600: 142.1 76.2% 36.3%;
-    --red-600: 0 84.2% 60.2%;
-
-    --glass-bg: 255 255 255;
-    --glass-border: 255 255 255;
+    /* Accent — electric blue */
+    --accent-rgb: 59 130 246;
 
     --font-primary: 'Geist', system-ui, -apple-system, sans-serif;
     --font-mono: 'Geist Mono', 'SF Mono', Monaco, Consolas, monospace;
-  }
 
-  .dark {
-    --background: 240 10% 3.9%;
+    /* Map shadcn-style tokens onto the dark glass palette so any stray
+       util (border, ring, muted) still resolves to something coherent. */
+    --background: 222 14% 5%;
     --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
+    --card: 222 14% 7%;
     --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
+    --popover: 222 16% 6%;
     --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 3.7% 15.9%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 12% 14%;
     --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
+    --muted: 222 12% 14%;
+    --muted-foreground: 220 9% 60%;
+    --accent: 217 91% 60%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 240 4.9% 83.9%;
-
-    --blue-200: 213.1 93.9% 67.8%;
-    --blue-400: 213.3 93.9% 67.8%;
-    --blue-600: 217.2 91.2% 59.8%;
-    --blue-700: 224.3 76.3% 48%;
-
-    --yellow-600: 45 93.4% 47.5%;
-    --green-600: 142.1 70.6% 45.3%;
-
-    --glass-bg: 0 0 0;
-    --glass-border: 255 255 255;
+    --border: 220 14% 18%;
+    --input: 220 14% 18%;
+    --ring: 217 91% 60%;
   }
 
   * {
-    border-color: hsl(var(--border));
+    border-color: hsl(var(--border) / 0.6);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
   }
 
   body {
-    background: #000;
+    /* Deep, faintly blue-tinted base. The animated color blobs live in the
+       app shell and bleed through the frosted panels for "vibrancy". */
+    background: #06070a;
     color: white;
-    font-feature-settings: "rlig" 1, "calt" 1;
     font-family: var(--font-primary);
+    font-feature-settings: 'rlig' 1, 'calt' 1, 'ss01' 1;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
-  html, body, #root {
-    height: 100%;
-    overflow: hidden;
-    background: #000;
+  ::selection {
+    background: rgb(var(--accent-rgb) / 0.3);
+    color: #fff;
   }
-}
-
-/* Global scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  @apply bg-zinc-900/50;
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb {
-  @apply bg-zinc-600;
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  @apply bg-zinc-500;
 }
 
 @layer components {
-  /* Thin scrollbar variant */
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 4px;
-  }
-  .scrollbar-thin::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 2px;
-  }
-  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.2);
+  /* ---------- Surfaces (flat, crisp — not floaty glass cards) ---------- */
+
+  /* A panel: used for floating elements (toasts, menus). Keeps a little blur
+     and depth because it actually sits above other content. */
+  .glass-panel {
+    background: rgba(20, 22, 26, 0.92);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.7);
   }
 
-  /* Panel scrollbar (settings, auth, logs, library) */
-  .scrollbar-panel::-webkit-scrollbar {
-    width: 8px;
-  }
-  .scrollbar-panel::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .scrollbar-panel::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.08);
-    border-radius: 4px;
-  }
-  .scrollbar-panel::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.12);
+  /* A card: a flat, subtly-lighter surface with a hairline border. No blur,
+     no glow, minimal shadow — reads as a defined region, not a bubble. */
+  .glass-card {
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.06);
   }
 
-  /* Toggle switch knob (::after pseudo-element) */
+  /* Inputs / selects — flat, gain a quiet accent border on focus. */
+  .glass-input {
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    transition:
+      background 0.18s ease,
+      border-color 0.18s ease;
+  }
+  .glass-input:hover {
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  .glass-input:focus,
+  .glass-input:focus-within {
+    outline: none;
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgb(var(--accent-rgb) / 0.6);
+  }
+
+  /* ---------- Tactile interaction helpers (the Phantom-ish feel) ---------- */
+
+  /* Everything that should feel pressable: smooth spring on hover/press. */
+  .tactile {
+    transition: transform 0.18s cubic-bezier(0.23, 1, 0.32, 1),
+      background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease,
+      color 0.2s ease;
+    will-change: transform;
+  }
+  .tactile:active {
+    transform: scale(0.97);
+  }
+
+  /* A chip / pill that lifts slightly on hover. */
+  .lift {
+    transition: transform 0.22s cubic-bezier(0.23, 1, 0.32, 1),
+      background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .lift:hover {
+    transform: translateY(-1px);
+  }
+  .lift:active {
+    transform: translateY(0) scale(0.98);
+  }
+
+  /* Primary action — flat accent fill. */
+  .btn-primary {
+    position: relative;
+    background: #2563eb;
+    transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1),
+      background 0.18s ease;
+  }
+  .btn-primary:not(:disabled):hover {
+    background: #3b82f6;
+  }
+  .btn-primary:not(:disabled):active {
+    transform: scale(0.985);
+  }
+  .btn-primary:disabled {
+    background: rgba(255, 255, 255, 0.05);
+    cursor: not-allowed;
+  }
+
+  /* ---------- Toggle switch ---------- */
   .toggle-switch {
-    @apply relative w-12 h-7 rounded-full transition-all duration-300;
-    background: rgba(255, 255, 255, 0.1);
+    @apply relative w-[42px] h-[24px] rounded-full;
+    background: rgba(255, 255, 255, 0.12);
+    transition: background 0.3s cubic-bezier(0.23, 1, 0.32, 1);
   }
   .toggle-switch::after {
     content: '';
-    @apply absolute top-0.5 left-0.5 w-6 h-6 rounded-full transition-all duration-300;
-    background: rgba(255, 255, 255, 0.9);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    @apply absolute top-[2px] left-[2px] w-5 h-5 rounded-full;
+    background: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   .toggle-switch.active {
-    background: rgba(59, 130, 246, 0.9);
+    background: rgb(var(--accent-rgb) / 0.95);
   }
   .toggle-switch.active::after {
-    transform: translateX(20px);
+    transform: translateX(18px);
   }
   .toggle-switch.active-amber {
-    background: rgba(245, 158, 11, 0.9);
+    background: rgba(245, 158, 11, 0.95);
   }
   .toggle-switch.active-amber::after {
-    transform: translateX(20px);
+    transform: translateX(18px);
   }
 
-  /* Download box top decorative line */
-  .download-box-line::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 1px;
-    background: linear-gradient(90deg,
-      transparent,
-      rgba(255, 255, 255, 0.2) 20%,
-      rgba(255, 255, 255, 0.2) 80%,
-      transparent);
-  }
-
-  /* Download button hover overlay */
-  .download-btn-hover::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(135deg, hsl(var(--blue-400)) 0%, rgb(59, 130, 246) 100%);
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-  .download-btn-hover:not(:disabled):hover::before {
-    opacity: 1;
-  }
-
-  /* Progress bar shimmer */
-  .progress-shimmer {
-    @apply relative overflow-hidden;
-  }
-  .progress-shimmer::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    right: 0;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
-    transform: translateX(-100%);
-    animation: shimmer 2s infinite;
-  }
-
-  /* Select dropdown arrow */
+  /* ---------- Custom select arrow ---------- */
   .select-arrow {
     @apply relative;
   }
@@ -228,49 +184,85 @@
     height: 0;
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
-    border-top: 5px solid rgba(255, 255, 255, 0.4);
+    border-top: 5px solid rgba(255, 255, 255, 0.45);
     pointer-events: none;
     transition: border-color 0.2s ease;
   }
   .select-arrow:hover::after {
-    border-top-color: rgba(255, 255, 255, 0.6);
+    border-top-color: rgba(255, 255, 255, 0.7);
   }
 
-  /* Paste dialog slide-in from download.css */
-  .paste-dialog-slide-in {
-    animation: paste-dialog-slide-in 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+  /* ---------- Progress shimmer ---------- */
+  .progress-shimmer {
+    @apply relative overflow-hidden;
+  }
+  .progress-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.45),
+      transparent
+    );
+    transform: translateX(-100%);
+    animation: shimmer 1.8s infinite;
+  }
+
+  /* ---------- Scrollbars ---------- */
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 3px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  .scrollbar-panel::-webkit-scrollbar {
+    width: 10px;
+  }
+  .scrollbar-panel::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-panel::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 5px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+  .scrollbar-panel::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.16);
+    background-clip: padding-box;
   }
 }
 
-/* Glass morphism effect */
-.glass {
-  background: rgba(var(--glass-bg), 0.05);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(var(--glass-border), 0.08);
+/* Global scrollbar fallback */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
 }
-
-/* Custom scrollbar for dark theme */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
+::-webkit-scrollbar-track {
   background: transparent;
-  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 5px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: padding-box;
 }
 
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
-}
-
-/* Monospace font */
 .font-mono {
   font-family: var(--font-mono);
 }

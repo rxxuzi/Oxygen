@@ -2,6 +2,12 @@
 export type VideoFormat = 'auto' | 'mp4' | 'mov' | 'webm' | 'avi' | 'mkv';
 export type AudioFormat = 'auto' | 'mp3' | 'wav' | 'aac' | 'flac' | 'opus';
 export type Quality = 'best' | 'high' | 'medium' | 'low' | 'worst';
+// How to produce the final video container:
+//  - 'copy'     : mux streams without re-encoding (fast, but fails on some
+//                 codec/container combos, e.g. AV1 → MOV)
+//  - 'reencode' : always re-encode to H.264/AAC (slow, maximally compatible)
+//  - 'auto'     : try 'copy' first, fall back to 're-encode' on a conversion error
+export type VideoMux = 'auto' | 'copy' | 'reencode';
 
 // Download options
 export interface DownloadOptions {
@@ -21,6 +27,7 @@ export interface DownloadOptions {
     retries?: number;
     bufferSize?: string;
     powerMode?: boolean;
+    videoMux?: VideoMux;
 }
 
 // Download progress
@@ -46,6 +53,7 @@ export interface Settings {
     // Video settings
     videoQuality: Quality;
     videoFormat: VideoFormat;
+    videoMux: VideoMux;
     videoOutputPath: string;
 
     // Audio settings
@@ -67,6 +75,7 @@ export interface Settings {
     theme: 'light' | 'dark' | 'auto';
     autoUpdate: boolean;
     minimizeToTray: boolean;
+    notifications: boolean;
 }
 
 // Auth

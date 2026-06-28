@@ -35,6 +35,7 @@ export class ConfigManager {
             // Video settings
             videoQuality: 'best',
             videoFormat: 'auto',
+            videoMux: 'auto',
             videoOutputPath: videoPath,
 
             // Audio settings
@@ -56,6 +57,7 @@ export class ConfigManager {
             theme: 'dark',
             autoUpdate: true,
             minimizeToTray: false,
+            notifications: true,
         };
     }
 

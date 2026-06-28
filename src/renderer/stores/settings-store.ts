@@ -12,6 +12,7 @@ interface SettingsStore {
 const defaultSettings: Settings = {
     videoQuality: 'best',
     videoFormat: 'auto',
+    videoMux: 'auto',
     videoOutputPath: '',
     audioFormat: 'auto',
     audioOutputPath: '',
@@ -25,6 +26,7 @@ const defaultSettings: Settings = {
     theme: 'dark',
     autoUpdate: true,
     minimizeToTray: false,
+    notifications: true,
 };
 
 export const useSettingsStore = create<SettingsStore>((set) => ({

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Download, Settings, FileText, Shield, HardDrive, Minimize2, Maximize2, X, Square } from 'lucide-react';
+import { Download, Settings, FileText, Shield, HardDrive, Minus, Square, X, Copy } from 'lucide-react';
 import { OxygenIcon } from './components/ui/OxygenIcon';
 import { DownloadForm } from './components/DownloadForm';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -10,195 +10,152 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useDownloadStore } from './stores/download-store';
 import { useSettingsStore } from './stores/settings-store';
 
+const TABS = [
+    { id: 'main', label: 'Download', icon: Download, title: 'Download', subtitle: 'Pull video & audio from anywhere' },
+    { id: 'library', label: 'Library', icon: HardDrive, title: 'Library', subtitle: 'Everything you have saved' },
+    { id: 'settings', label: 'Settings', icon: Settings, title: 'Settings', subtitle: 'Tune Oxygen to your taste' },
+    { id: 'logs', label: 'Logs', icon: FileText, title: 'Logs', subtitle: 'A history of your downloads' },
+    { id: 'auth', label: 'Auth', icon: Shield, title: 'Authentication', subtitle: 'Cookies & credentials per site' },
+] as const;
+
 export default function App() {
-    const [activeTab, setActiveTab] = useState('main');
+    const [activeTab, setActiveTab] = useState<string>('main');
     const [isMaximized, setIsMaximized] = useState(false);
-    const { isDownloading, progress } = useDownloadStore();
+    const { items } = useDownloadStore();
     const { loadSettings } = useSettingsStore();
 
+    const activeItems = items.filter((i) => i.status === 'downloading');
+    const isDownloading = activeItems.length > 0;
+    const avgPercent = isDownloading
+        ? activeItems.reduce((sum, i) => sum + (i.progress?.percent || 0), 0) / activeItems.length
+        : 0;
+
     useEffect(() => {
-        // Load settings on app start
         loadSettings();
-        
-        // Check if window is maximized
-        const checkMaximized = async () => {
-            const maximized = await window.electron.window.isMaximized();
-            setIsMaximized(maximized);
-        };
-        checkMaximized();
+        window.electron.window.isMaximized().then(setIsMaximized);
     }, [loadSettings]);
 
-    const tabs = [
-        { id: 'main', label: 'Download', icon: Download },
-        { id: 'library', label: 'Library', icon: HardDrive },
-        { id: 'settings', label: 'Settings', icon: Settings },
-        { id: 'logs', label: 'Logs', icon: FileText },
-        { id: 'auth', label: 'Auth', icon: Shield }
-    ];
-
-    const handleMinimize = () => {
-        window.electron.window.minimize();
-    };
-
+    const handleMinimize = () => window.electron.window.minimize();
     const handleMaximize = async () => {
         await window.electron.window.maximize();
-        const maximized = await window.electron.window.isMaximized();
-        setIsMaximized(maximized);
+        setIsMaximized(await window.electron.window.isMaximized());
     };
+    const handleClose = () => window.electron.window.close();
 
-    const handleClose = () => {
-        window.electron.window.close();
-    };
+    const active = TABS.find((t) => t.id === activeTab) ?? TABS[0];
 
     return (
         <ErrorBoundary>
-            <div className="h-screen flex flex-col bg-black overflow-hidden select-none">
-            {/* Custom Title Bar with Drag Region */}
-            <div 
-                className="flex items-center h-8 bg-zinc-900 border-b border-zinc-800 relative"
-                style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-            >
-                {/* Left: App Icon and Title */}
-                <div className="flex items-center space-x-3 px-4">
-                    <OxygenIcon size={16} className="text-blue-400" />
-                    <h1 className="text-xs font-medium text-zinc-200">Oxygen</h1>
-                </div>
-                
-                {/* Center: Draggable Area */}
-                <div className="flex-1"></div>
-                
-                {/* Right: Window Controls */}
-                <div 
-                    className="flex items-center"
-                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            <div className="relative h-screen flex flex-col overflow-hidden bg-[#0a0b0e] text-white select-none">
+                {/* Title bar */}
+                <div
+                    className="relative z-20 flex items-center h-9 border-b border-white/[0.06] bg-white/[0.02] backdrop-blur-xl"
+                    style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 >
-                    <button 
-                        onClick={handleMinimize}
-                        className="w-12 h-8 flex items-center justify-center hover:bg-zinc-700/50 transition-colors duration-150"
-                        title="Minimize"
-                    >
-                        <Minimize2 className="w-4 h-4 text-zinc-400 hover:text-zinc-200" />
-                    </button>
-                    <button 
-                        onClick={handleMaximize}
-                        className="w-12 h-8 flex items-center justify-center hover:bg-zinc-700/50 transition-colors duration-150"
-                        title={isMaximized ? "Restore" : "Maximize"}
-                    >
-                        {isMaximized ? (
-                            <Square className="w-4 h-4 text-zinc-400 hover:text-zinc-200" />
-                        ) : (
-                            <Maximize2 className="w-4 h-4 text-zinc-400 hover:text-zinc-200" />
-                        )}
-                    </button>
-                    <button 
-                        onClick={handleClose}
-                        className="w-12 h-8 flex items-center justify-center hover:bg-red-600 hover:text-white transition-colors duration-150"
-                        title="Close"
-                    >
-                        <X className="w-4 h-4 text-zinc-400 hover:text-white" />
-                    </button>
-                </div>
-            </div>
-
-            <div className="flex flex-1 overflow-hidden">
-                {/* Sidebar Navigation */}
-                <div className="w-60 bg-zinc-900 border-r border-zinc-800 flex flex-col">
-                    {/* Navigation */}
-                    <nav className="flex-1 p-3 space-y-1 select-none">
-                        {tabs.map((tab) => {
-                            const Icon = tab.icon;
-                            return (
-                                <button
-                                    key={tab.id}
-                                    onClick={() => setActiveTab(tab.id)}
-                                    className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-left transition-colors duration-200 ${
-                                        activeTab === tab.id
-                                            ? 'bg-zinc-800/80 text-zinc-100'
-                                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
-                                    }`}
-                                >
-                                    <Icon className={`w-5 h-5 ${
-                                        activeTab === tab.id ? 'text-blue-400' : ''
-                                    }`} />
-                                    <span className="font-medium">{tab.label}</span>
-                                </button>
-                            );
-                        })}
-                    </nav>
-
-                    {/* Download Status in Sidebar */}
-                    {isDownloading && (
-                        <div className="p-3 border-t border-zinc-800">
-                            <div className="bg-zinc-800/80 rounded-lg p-4 border border-zinc-700/50">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-xs font-medium text-zinc-300">Downloading</span>
-                                    <span className="text-xs text-blue-400 font-mono">{progress?.percent || 0}%</span>
-                                </div>
-                                <div className="text-xs text-zinc-500 truncate mt-2">
-                                    {progress?.filename || 'Preparing...'}
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Main Content Area */}
-                <div className="flex-1 flex flex-col overflow-hidden bg-gradient-to-br from-zinc-900 to-black">
-                    {/* Fixed Header for each tab */}
-                    <div className="px-8 pt-8 pb-4">
-                        {activeTab === 'main' && (
-                            <h2 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-300 bg-clip-text text-transparent">
-                                Download
-                            </h2>
-                        )}
-                        {activeTab === 'library' && (
-                            <h2 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-300 bg-clip-text text-transparent">
-                                Library
-                            </h2>
-                        )}
-                        {activeTab === 'settings' && (
-                            <h2 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-300 bg-clip-text text-transparent">
-                                Settings
-                            </h2>
-                        )}
-                        {activeTab === 'logs' && (
-                            <h2 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-300 bg-clip-text text-transparent">
-                                Download Logs
-                            </h2>
-                        )}
-                        {activeTab === 'auth' && (
-                            <h2 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-300 bg-clip-text text-transparent">
-                                Authentication
-                            </h2>
-                        )}
+                    <div className="flex items-center gap-2.5 px-4">
+                        <OxygenIcon size={15} className="text-blue-400" />
+                        <span className="text-[12px] font-semibold tracking-tight text-white/80">Oxygen</span>
                     </div>
+                    <div className="flex-1" />
+                    <div className="flex items-center h-full" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        <button onClick={handleMinimize} title="Minimize"
+                            className="group w-11 h-9 grid place-items-center hover:bg-white/[0.06] transition-colors">
+                            <Minus className="w-[15px] h-[15px] text-white/40 group-hover:text-white/80 transition-colors" />
+                        </button>
+                        <button onClick={handleMaximize} title={isMaximized ? 'Restore' : 'Maximize'}
+                            className="group w-11 h-9 grid place-items-center hover:bg-white/[0.06] transition-colors">
+                            <Square className="w-3 h-3 text-white/40 group-hover:text-white/80 transition-colors" />
+                        </button>
+                        <button onClick={handleClose} title="Close"
+                            className="group w-11 h-9 grid place-items-center hover:bg-red-500/90 transition-colors">
+                            <X className="w-[15px] h-[15px] text-white/40 group-hover:text-white transition-colors" />
+                        </button>
+                    </div>
+                </div>
 
-                    {/* Scrollable Content Area */}
-                    {activeTab === 'library' ? (
-                        // Library gets special full-height layout
-                        <div className="flex-1 overflow-hidden">
-                            <LibraryPanel />
-                        </div>
-                    ) : (
-                        <div className="flex-1 overflow-y-auto custom-scrollbar">
-                            <div className="px-8 pb-8 space-y-8 max-w-5xl mx-auto">
-                                {/* Main Download Tab */}
-                                {activeTab === 'main' && <DownloadForm />}
+                <div className="relative z-10 flex flex-1 overflow-hidden">
+                    {/* Sidebar */}
+                    <aside className="w-[228px] shrink-0 flex flex-col border-r border-white/[0.06] bg-white/[0.015] backdrop-blur-2xl">
+                        <nav className="flex-1 p-3 space-y-1">
+                            {TABS.map((tab) => {
+                                const Icon = tab.icon;
+                                const isActive = activeTab === tab.id;
+                                return (
+                                    <button
+                                        key={tab.id}
+                                        onClick={() => setActiveTab(tab.id)}
+                                        className={`tactile group w-full flex items-center gap-3 px-3 h-9 rounded-md text-left ${
+                                            isActive
+                                                ? 'bg-white/[0.06] text-white'
+                                                : 'text-white/55 hover:text-white/90 hover:bg-white/[0.03]'
+                                        }`}
+                                    >
+                                        <Icon className={`w-[17px] h-[17px] transition-colors ${isActive ? 'text-white/90' : 'text-white/40 group-hover:text-white/70'}`} />
+                                        <span className="text-[13px] font-medium tracking-tight">{tab.label}</span>
+                                    </button>
+                                );
+                            })}
+                        </nav>
 
-                                {/* Settings Tab */}
-                                {activeTab === 'settings' && <SettingsPanel />}
-
-                                {/* Logs Tab */}
-                                {activeTab === 'logs' && <LogsViewer />}
-
-                                {/* Auth Tab */}
-                                {activeTab === 'auth' && <AuthPanel />}
+                        {/* Live download chip */}
+                        {isDownloading && (
+                            <div className="p-3 animate-fade-in-up-fast">
+                                <div className="glass-card rounded-lg p-3.5">
+                                    <div className="flex items-center justify-between mb-2">
+                                        <div className="flex items-center gap-2">
+                                            <span className="relative flex h-2 w-2">
+                                                <span className="absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-60 animate-ping" />
+                                                <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-400" />
+                                            </span>
+                                            <span className="text-[11px] font-semibold tracking-wide text-white/70 uppercase">Downloading</span>
+                                        </div>
+                                        <span className="text-[11px] font-mono text-blue-300 tabular-nums">{Math.round(avgPercent)}%</span>
+                                    </div>
+                                    <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden">
+                                        <div className="h-full rounded-full bg-blue-400 transition-[width] duration-300" style={{ width: `${avgPercent}%` }} />
+                                    </div>
+                                    <div className="mt-2 text-[11px] text-white/40 truncate">
+                                        {activeItems.length > 1
+                                            ? `${activeItems.length} downloads in progress`
+                                            : activeItems[0]?.progress?.filename || 'Preparing…'}
+                                    </div>
+                                </div>
                             </div>
+                        )}
+
+                        <div className="px-4 py-3 flex items-center gap-1.5 text-[10.5px] text-white/25">
+                            <Copy className="w-3 h-3" />
+                            <span>Paste a link anywhere to start</span>
                         </div>
-                    )}
+                    </aside>
+
+                    {/* Main */}
+                    <main className="flex-1 flex flex-col overflow-hidden">
+                        <header className="px-9 pt-8 pb-5 shrink-0">
+                            <h2 className="text-[26px] font-semibold tracking-tight text-white leading-none">{active.title}</h2>
+                            <p className="mt-1.5 text-[13.5px] text-white/40">{active.subtitle}</p>
+                        </header>
+
+                        {activeTab === 'library' ? (
+                            <div className="flex-1 overflow-hidden px-3 pb-3">
+                                <LibraryPanel />
+                            </div>
+                        ) : activeTab === 'main' ? (
+                            <div className="flex-1 overflow-hidden">
+                                <DownloadForm />
+                            </div>
+                        ) : (
+                            <div className="flex-1 overflow-y-auto scrollbar-panel">
+                                <div className="px-9 pb-10 max-w-3xl mx-auto animate-fade-in-up-fast">
+                                    {activeTab === 'settings' && <SettingsPanel />}
+                                    {activeTab === 'logs' && <LogsViewer />}
+                                    {activeTab === 'auth' && <AuthPanel />}
+                                </div>
+                            </div>
+                        )}
+                    </main>
                 </div>
             </div>
-        </div>
         </ErrorBoundary>
     );
 }

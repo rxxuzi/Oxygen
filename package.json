@@ -1,6 +1,6 @@
 {
   "name": "@rxxuzi/oxygen",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "description": "A powerful and user-friendly video downloader",
   "main": "scripts/electron-entry.js",
   "scripts": {
@@ -16,10 +16,17 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
     "postinstall": "electron-builder install-app-deps"
   },
-  "keywords": ["downloader", "youtube", "video", "audio", "electron"],
+  "keywords": [
+    "downloader",
+    "youtube",
+    "video",
+    "audio",
+    "electron"
+  ],
   "author": "rxxuzi",
   "license": "GPL-3.0",
   "devDependencies": {
+    "@rollup/rollup-win32-x64-msvc": "^4.9.1",
     "@types/node": "^20.10.0",
     "@types/react": "^18.2.45",
     "@types/react-dom": "^18.2.18",
@@ -39,7 +46,6 @@
     "postcss": "^8.4.32",
     "prettier": "^3.1.1",
     "rimraf": "^5.0.5",
-    "@rollup/rollup-win32-x64-msvc": "^4.9.1",
     "tailwind-merge": "^2.1.0",
     "tailwindcss": "^3.3.6",
     "tailwindcss-animate": "^1.0.7",
@@ -48,6 +54,7 @@
     "wait-on": "^7.2.0"
   },
   "dependencies": {
+    "@radix-ui/react-select": "^2.3.1",
     "@tanstack/react-query": "^5.13.4",
     "electron-store": "^8.1.0",
     "electron-updater": "^6.1.7",
@@ -74,22 +81,31 @@
       {
         "from": "resources/binaries/${os}",
         "to": "binaries",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64", "ia32"]
+          "arch": [
+            "x64",
+            "ia32"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "zip",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "resources/icons/icon.ico",
@@ -119,7 +135,10 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ],
       "icon": "resources/icons/icon.png",
@@ -129,11 +148,15 @@
       "target": [
         {
           "target": "AppImage",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "deb",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "resources/icons",

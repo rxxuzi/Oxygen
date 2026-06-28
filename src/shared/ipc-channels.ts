@@ -21,6 +21,7 @@ export const IPC_CHANNELS = {
     AUTH_LIST: 'auth:list',
     AUTH_DELETE: 'auth:delete',
     AUTH_GET: 'auth:get',
+    AUTH_LOGIN_CAPTURE: 'auth:login-capture',
 
     // Logs
     LOGS_LOAD: 'logs:load',

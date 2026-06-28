@@ -3,27 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './styles/globals.css';
 
-console.log('Renderer starting...');
-console.log('window.electron:', window.electron);
-
-// Add TypeScript support for window.electron
-declare global {
-    interface Window {
-        electron: {
-            invoke: (channel: string, ...args: any[]) => Promise<any>;
-            send: (channel: string, ...args: any[]) => void;
-            on: (channel: string, callback: (...args: any[]) => void) => () => void;
-            once: (channel: string, callback: (...args: any[]) => void) => void;
-            shell: {
-                openPath: (path: string) => Promise<string>;
-                showItemInFolder: (path: string) => Promise<void>;
-            };
-            dialog: {
-                openFolder: () => Promise<string | null>;
-            };
-        };
-    }
-}
+// The full window.electron type lives in window.d.ts (single source of truth).
 
 // Create root element
 const container = document.getElementById('root');

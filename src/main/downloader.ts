@@ -2,13 +2,17 @@ import {spawn} from 'child_process';
 import path from 'path';
 import fs from 'fs/promises';
 import {app} from 'electron';
-import {DownloadOptions, DownloadProgress, DownloadResult} from '../shared/types';
+import {DownloadOptions, DownloadProgress, DownloadResult, VideoMux} from '../shared/types';
 import {StreamInterceptor} from './stream-interceptor';
+import {YtDlpUpdater} from './ytdlp-updater';
 
 export class Downloader {
-    private readonly ytDlpPath: string;
+    private ytDlpPath: string;
     private readonly ffmpegPath: string;
-    private currentProcess: any = null;
+    private readonly updater = new YtDlpUpdater();
+    // Active yt-dlp processes keyed by download id, so multiple downloads can
+    // run in parallel and be cancelled individually.
+    private processes = new Map<string, any>();
 
     constructor() {
         const platform = process.platform === 'win32' ? 'win32' :
@@ -23,6 +27,35 @@ export class Downloader {
     }
 
     async download(
+        id: string,
+        url: string,
+        options: DownloadOptions,
+        progressCallback: (progress: DownloadProgress) => void
+    ): Promise<DownloadResult> {
+        // Prefer the auto-updated user copy of yt-dlp when available.
+        this.ytDlpPath = await this.updater.getActivePath();
+
+        // Mux strategy: 'copy' is fast but fails on some codec/container combos
+        // (e.g. AV1 → MOV). 'auto' tries copy first and re-encodes on a
+        // conversion failure. The mode is carried on the per-call options copy
+        // (NOT an instance field) so parallel downloads don't race.
+        const muxSetting: VideoMux = options.videoMux ?? 'auto';
+        const firstMode = muxSetting === 'reencode' ? 'reencode' : 'copy';
+
+        try {
+            return await this.runStrategies(id, url, { ...options, videoMux: firstMode }, progressCallback);
+        } catch (error) {
+            const conversionFailed = Boolean(error && (error as any).conversionFailed);
+            if (muxSetting === 'auto' && firstMode === 'copy' && conversionFailed && !options.audioOnly) {
+                console.warn('[Download] Stream copy failed during conversion, retrying with re-encode...');
+                return await this.runStrategies(id, url, { ...options, videoMux: 'reencode' }, progressCallback);
+            }
+            throw error;
+        }
+    }
+
+    private async runStrategies(
+        id: string,
         url: string,
         options: DownloadOptions,
         progressCallback: (progress: DownloadProgress) => void
@@ -44,13 +77,15 @@ export class Downloader {
                 // Create output directory if it doesn't exist
                 await fs.mkdir(options.outputPath, { recursive: true });
 
-                return await this.executeDownload(args, options, progressCallback);
+                return await this.executeDownload(id, args, options, progressCallback);
             } catch (error) {
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 
                 // Check for various error types that indicate we should try next strategy
                 const shouldRetry = (
                     errorMessage.includes('Sign in to confirm') ||
+                    errorMessage.includes('Requested format is not available') ||
+                    errorMessage.includes('No video formats found') ||
                     errorMessage.includes('Could not copy Chrome cookie database') ||
                     errorMessage.includes('Permission denied') ||
                     errorMessage.includes('failed to load cookies') ||
@@ -61,13 +96,75 @@ export class Downloader {
                     console.log(`Strategy ${i + 1} failed (${this.getStrategyName(i)}), trying strategy ${i + 2}...`);
                     continue;
                 }
-                
-                // If it's the last strategy or non-recoverable error, throw
-                throw error;
+
+                // If it's the last strategy or non-recoverable error, throw a
+                // user-friendly error instead of the raw yt-dlp stderr dump.
+                const friendly = new Error(this.friendlyError(errorMessage, options));
+                // Flag conversion failures so download() can retry with re-encode.
+                if (this.isConversionError(errorMessage)) {
+                    (friendly as any).conversionFailed = true;
+                }
+                throw friendly;
             }
         }
-        
+
         throw new Error('All download strategies failed');
+    }
+
+    private isConversionError(message: string): boolean {
+        const m = message.toLowerCase();
+        return m.includes('conversion failed') || m.includes('postprocessing');
+    }
+
+    /**
+     * Convert a raw yt-dlp error into a concise, actionable message. The most
+     * common unrecoverable case is age-restricted / login-gated content that
+     * requires authentication cookies the app doesn't have.
+     */
+    private friendlyError(rawMessage: string, options: DownloadOptions): string {
+        const msg = rawMessage.toLowerCase();
+        const hasCookies = Boolean(options.cookieFile);
+
+        if (msg.includes('sign in to confirm your age') || msg.includes('age-restricted')) {
+            return hasCookies
+                ? 'This age-restricted video could not be downloaded. The saved cookies may be expired or belong to an account that cannot view this video. Please re-export fresh cookies (from an account that can watch it) in the Auth tab.'
+                : 'This video is age-restricted and requires you to be signed in. Add your YouTube cookies in the Auth tab (export them in Netscape format from a browser where you are logged in), then try again.';
+        }
+
+        if (msg.includes('sign in to confirm') && (msg.includes('not a bot') || msg.includes("you're not a bot"))) {
+            return 'YouTube is asking to confirm you are not a bot. Add your YouTube cookies in the Auth tab (Netscape format) and try again.';
+        }
+
+        if (msg.includes('private video')) {
+            return 'This is a private video. You need cookies from an account that has access. Add them in the Auth tab.';
+        }
+
+        if (msg.includes('members-only') || msg.includes('this video is available to this channel')) {
+            return 'This is a members-only video. Add cookies from a member account in the Auth tab.';
+        }
+
+        if (msg.includes('video unavailable') || msg.includes('removed by the uploader') || msg.includes('account associated with this video has been terminated')) {
+            return 'This video is unavailable (it may have been removed or made private).';
+        }
+
+        if (msg.includes('requested format is not available') || msg.includes('no video formats found')) {
+            return 'No downloadable format was found for the selected options. Try a different format/quality, or update yt-dlp (it auto-updates on startup — restart the app to retry).';
+        }
+
+        if (msg.includes('conversion failed') || msg.includes('postprocessing')) {
+            return 'Failed to convert the video into the selected format. Try MP4, or set Video → Conversion to "Re-encode (compatible)" in Settings.';
+        }
+
+        // Fall back to the first meaningful ERROR line from yt-dlp.
+        const errorLine = rawMessage
+            .split('\n')
+            .map((l) => l.trim())
+            .find((l) => l.startsWith('ERROR:'));
+        if (errorLine) {
+            return errorLine.replace(/^ERROR:\s*/, '').trim();
+        }
+
+        return rawMessage;
     }
 
     private getStrategyName(index: number): string {
@@ -83,14 +180,15 @@ export class Downloader {
     }
 
     private async executeDownload(
+        id: string,
         args: string[],
         options: DownloadOptions,
         progressCallback: (progress: DownloadProgress) => void
     ): Promise<DownloadResult> {
         return new Promise<DownloadResult>((resolve, reject) => {
-            this.currentProcess = spawn(this.ytDlpPath, args, {
-                env: { 
-                    ...process.env, 
+            const proc = spawn(this.ytDlpPath, args, {
+                env: {
+                    ...process.env,
                     FFMPEG_PATH: this.ffmpegPath,
                     // Ensure UTF-8 encoding on Windows
                     PYTHONIOENCODING: 'utf-8',
@@ -98,6 +196,7 @@ export class Downloader {
                 },
                 stdio: ['ignore', 'pipe', 'pipe']
             });
+            this.processes.set(id, proc);
 
                 let stderr = '';
                 let lastProgress: DownloadProgress = {
@@ -109,7 +208,7 @@ export class Downloader {
                     filename: ''
                 };
 
-                this.currentProcess.stdout.on('data', (data: Buffer) => {
+                proc.stdout.on('data', (data: Buffer) => {
                     const output = data.toString('utf8');
                     const progress = this.parseProgress(output);
 
@@ -119,11 +218,12 @@ export class Downloader {
                     }
                 });
 
-                this.currentProcess.stderr.on('data', (data: Buffer) => {
+                proc.stderr.on('data', (data: Buffer) => {
                     stderr += data.toString('utf8');
                 });
 
-                this.currentProcess.on('close', (code: number) => {
+                proc.on('close', (code: number) => {
+                    this.processes.delete(id);
                     if (code === 0) {
                         resolve({
                             success: true,
@@ -135,7 +235,8 @@ export class Downloader {
                     }
                 });
 
-                this.currentProcess.on('error', (error: Error) => {
+                proc.on('error', (error: Error) => {
+                    this.processes.delete(id);
                     reject(error);
                 });
             });
@@ -166,19 +267,14 @@ export class Downloader {
         // Very basic approach - minimal options
         args.push('--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
         
-        // Simple but effective format selection
+        // Last resort: maximally permissive format selection with no ext
+        // constraints so this strategy can always find *something* downloadable.
         if (options.audioOnly) {
-            args.push('-f', 'bestaudio/best');
+            args.push('-f', 'ba/b');
         } else {
-            if (options.videoFormat === 'mp4') {
-                args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best');
-                args.push('--merge-output-format', 'mp4');
-                args.push('--postprocessor-args', 'ffmpeg:-c:v copy -c:a aac -avoid_negative_ts make_zero -movflags +faststart');
-            } else {
-                args.push('-f', 'bestvideo[height<=1080]+bestaudio/best');
-                if (options.videoFormat !== 'auto') {
-                    args.push('--merge-output-format', options.videoFormat);
-                }
+            args.push('-f', 'bv*+ba/b');
+            if (options.videoFormat && options.videoFormat !== 'auto') {
+                args.push('--merge-output-format', options.videoFormat);
             }
         }
         
@@ -321,36 +417,36 @@ export class Downloader {
         args.push('--add-header', 'Accept-Language:en-US,en;q=0.5');
         args.push('--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
         
-        // YouTube-specific options
+        // YouTube-specific options. Pass multiple player clients in a single
+        // --extractor-args (repeating the flag for the same extractor would make
+        // the last one override the first); offering several clients improves the
+        // odds of getting downloadable (non-SABR) formats.
         if (url.includes('youtube.com') || url.includes('youtu.be')) {
-            // Use older extractor approach
-            args.push('--extractor-args', 'youtube:player_client=android');
+            args.push('--extractor-args', 'youtube:player_client=default,android,ios;lang=en');
             args.push('--sleep-interval', '2');
             args.push('--max-sleep-interval', '5');
-            // YouTube-specific title extraction improvements
-            args.push('--extractor-args', 'youtube:lang=en');
         }
-        
+
         // Format selection with audio preservation
         if (options.audioOnly) {
             if (options.audioFormat === 'auto') {
-                args.push('-f', 'bestaudio/best');
+                args.push('-f', 'ba/b');
             } else {
-                args.push('-f', `bestaudio[ext=${options.audioFormat}]/bestaudio/best`);
+                args.push('-f', `ba[ext=${options.audioFormat}]/ba/b`);
                 args.push('-x');
                 args.push('--audio-format', options.audioFormat);
                 args.push('--audio-quality', '0');
             }
         } else {
             if (options.videoFormat === 'auto') {
-                args.push('-f', 'bestvideo[height<=720]+bestaudio/best[height<=720]');
+                args.push('-f', 'bv*+ba/b');
             } else if (options.videoFormat === 'mp4') {
-                args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best');
+                args.push('-f', 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b');
                 args.push('--merge-output-format', 'mp4');
                 args.push('--prefer-ffmpeg');
                 args.push('--postprocessor-args', 'ffmpeg:-c:v copy -c:a aac -avoid_negative_ts make_zero -movflags +faststart');
             } else {
-                args.push('-f', `bestvideo[height<=720]+bestaudio/best[height<=720]`);
+                args.push('-f', 'bv*+ba/b');
                 args.push('--merge-output-format', options.videoFormat);
                 args.push('--prefer-ffmpeg');
             }
@@ -383,11 +479,7 @@ export class Downloader {
         // Output path and filename - improved template for better title extraction
         const outputTemplate = path.join(options.outputPath, '%(title).200B.%(ext)s');
         args.push('-o', outputTemplate);
-        
-        // Enable metadata extraction for title handling
-        args.push('--write-info-json');
-        args.push('--clean-info-json');
-        
+
         return args;
     }
 
@@ -423,58 +515,63 @@ export class Downloader {
             const qualityFilter = qualityMap[options.quality] || '';
 
             if (options.videoFormat === 'auto') {
-                args.push('-f', `bestvideo${qualityFilter}+bestaudio/best`);
+                args.push('-f', `bv*${qualityFilter}+ba/b${qualityFilter}/bv*+ba/b`);
             } else {
                 // Improved format selection for specific video formats
-                this.addVideoFormatSelection(args, options.videoFormat, qualityFilter);
+                this.addVideoFormatSelection(args, options.videoFormat, qualityFilter, options.videoMux === 'reencode');
             }
         }
     }
 
-    private addVideoFormatSelection(args: string[], videoFormat: string, qualityFilter: string): void {
-        // Simplified, reliable format selection
+    private addVideoFormatSelection(
+        args: string[],
+        videoFormat: string,
+        qualityFilter: string,
+        reencode = false
+    ): void {
+        // Permissive selectors: prefer the requested container, but always fall
+        // back through any video+audio pair and finally any single format. Using
+        // bv*/ba/b (not bestvideo/bestaudio/best) avoids "Requested format is not
+        // available" when YouTube omits combined formats due to SABR streaming.
+        const q = qualityFilter; // '' or e.g. '[height<=1080]'
+
+        // For mp4/mov (ISO BMFF), copy mode muxes streams as-is (fast); re-encode
+        // mode transcodes the video to H.264 so any source codec (AV1/HEVC/VP9)
+        // muxes cleanly. Audio is always normalized to AAC.
+        const isoArgs = (container: string) => {
+            args.push('-f', `bv*[ext=mp4]${q}+ba[ext=m4a]/bv*${q}+ba/b${q}/bv*+ba/b`);
+            args.push('--merge-output-format', container);
+            args.push(
+                '--postprocessor-args',
+                reencode
+                    ? `ffmpeg:-c:v libx264 -preset veryfast -crf 20 -c:a aac -avoid_negative_ts make_zero -movflags +faststart`
+                    : `ffmpeg:-c:v copy -c:a aac -avoid_negative_ts make_zero -movflags +faststart`
+            );
+        };
+
         switch (videoFormat) {
             case 'mp4':
-                // Simple, reliable MP4 selection - avoid complex fallbacks
-                if (qualityFilter) {
-                    args.push('-f', `bestvideo[ext=mp4]${qualityFilter}+bestaudio[ext=m4a]/bestvideo${qualityFilter}+bestaudio/best`);
-                } else {
-                    // For "best" quality, get the absolute best available
-                    args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best');
-                }
-                args.push('--merge-output-format', 'mp4');
-                args.push('--postprocessor-args', 'ffmpeg:-c:v copy -c:a aac -avoid_negative_ts make_zero -movflags +faststart');
+                isoArgs('mp4');
                 break;
-                
+
             case 'mov':
-                if (qualityFilter) {
-                    args.push('-f', `bestvideo[ext=mp4]${qualityFilter}+bestaudio[ext=m4a]/bestvideo${qualityFilter}+bestaudio/best`);
-                } else {
-                    args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best');
-                }
-                args.push('--merge-output-format', 'mov');
-                args.push('--postprocessor-args', 'ffmpeg:-c:v copy -c:a aac -avoid_negative_ts make_zero -movflags +faststart');
+                isoArgs('mov');
                 break;
-                
+
             case 'webm':
-                if (qualityFilter) {
-                    args.push('-f', `bestvideo[ext=webm]${qualityFilter}+bestaudio[ext=webm]/bestvideo${qualityFilter}+bestaudio/best`);
-                } else {
-                    args.push('-f', 'bestvideo[ext=webm]+bestaudio[ext=webm]/bestvideo+bestaudio/best');
-                }
+                args.push('-f', `bv*[ext=webm]${q}+ba[ext=webm]/bv*${q}+ba/b${q}/bv*+ba/b`);
                 args.push('--merge-output-format', 'webm');
-                break;
-                
-            default:
-                if (qualityFilter) {
-                    args.push('-f', `bestvideo${qualityFilter}+bestaudio/best`);
-                } else {
-                    args.push('-f', 'bestvideo+bestaudio/best');
+                if (reencode) {
+                    args.push('--postprocessor-args', 'ffmpeg:-c:v libvpx-vp9 -b:v 0 -crf 30 -c:a libopus');
                 }
+                break;
+
+            default:
+                args.push('-f', `bv*${q}+ba/b${q}/bv*+ba/b`);
                 args.push('--merge-output-format', videoFormat);
                 break;
         }
-        
+
         args.push('--prefer-ffmpeg');
     }
 
@@ -546,6 +643,7 @@ export class Downloader {
     }
 
     async downloadWithPowerMode(
+        id: string,
         url: string,
         options: DownloadOptions,
         progressCallback: (progress: DownloadProgress) => void
@@ -554,6 +652,9 @@ export class Downloader {
             percent: 0, downloadedBytes: 0, totalBytes: 0,
             speed: '0', eta: 'Scanning...', filename: 'Intercepting streams...'
         });
+
+        // Prefer the auto-updated user copy of yt-dlp when available.
+        this.ytDlpPath = await this.updater.getActivePath();
 
         const interceptor = new StreamInterceptor();
 
@@ -580,6 +681,7 @@ export class Downloader {
 
             // Use yt-dlp with the intercepted m3u8 URL + Referer header
             return await this.downloadStreamWithYtDlp(
+                id,
                 streamUrl,
                 streamReferer,
                 options,
@@ -592,6 +694,7 @@ export class Downloader {
     }
 
     private async downloadStreamWithYtDlp(
+        id: string,
         streamUrl: string,
         referer: string,
         options: DownloadOptions,
@@ -652,7 +755,7 @@ export class Downloader {
 
         args.push(streamUrl);
 
-        return this.executeDownload(args, options, progressCallback);
+        return this.executeDownload(id, args, options, progressCallback);
     }
 
     private sanitizeTitle(raw: string): string {
@@ -685,11 +788,19 @@ export class Downloader {
         return title || `download_${Date.now()}`;
     }
 
-    cancel(): void {
-        if (this.currentProcess) {
-            this.currentProcess.kill('SIGTERM');
-            this.currentProcess = null;
+    cancel(id: string): void {
+        const proc = this.processes.get(id);
+        if (proc) {
+            proc.kill('SIGTERM');
+            this.processes.delete(id);
         }
+    }
+
+    cancelAll(): void {
+        for (const proc of this.processes.values()) {
+            proc.kill('SIGTERM');
+        }
+        this.processes.clear();
     }
 
     async checkDependencies(): Promise<{ ytdlp: boolean; ffmpeg: boolean }> {

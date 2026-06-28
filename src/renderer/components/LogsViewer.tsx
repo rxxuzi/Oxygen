@@ -1,18 +1,22 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useLogsStore } from '../stores/logs-store';
+import { useDownloadStore } from '../stores/download-store';
+import { useSettingsStore } from '../stores/settings-store';
+import { useAuthStore } from '../stores/auth-store';
+import { LogEntry } from '../../shared/types';
 import {
     FileText,
     FolderOpen,
-    RotateCcw,
+    RotateCw,
     Trash2,
     CheckCircle,
     XCircle,
-    Calendar,
-    Link,
     Folder,
     Filter,
     ArrowUp,
-    ArrowDown
+    ArrowDown,
+    Download,
+    Check
 } from 'lucide-react';
 
 type FilterType = 'all' | 'success' | 'failed';
@@ -20,9 +24,40 @@ type SortType = 'date-desc' | 'date-asc';
 
 export function LogsViewer() {
     const { logs, loadLogs, clearLogs, openLogsFolder } = useLogsStore();
+    const { enqueue } = useDownloadStore();
+    const { settings } = useSettingsStore();
+    const { getAuthForUrl } = useAuthStore();
     const [isLoading, setIsLoading] = useState(false);
     const [filter, setFilter] = useState<FilterType>('all');
     const [sort, setSort] = useState<SortType>('date-desc');
+    // Keys (url|date) of entries the user just re-queued, for transient feedback.
+    const [requeued, setRequeued] = useState<Set<string>>(new Set());
+
+    // Rebuild download options from the current settings, since logs don't store
+    // the original options. The saved folder tells us whether it was an audio
+    // download; saved cookies (if any) are auto-applied via getAuthForUrl.
+    const handleRedownload = async (log: LogEntry) => {
+        const audioOnly = log.folder === settings.audioOutputPath;
+        const authData = await getAuthForUrl(log.url);
+        enqueue(log.url, {
+            outputPath: log.folder,
+            audioOnly,
+            quality: settings.videoQuality,
+            videoFormat: settings.videoFormat,
+            videoMux: settings.videoMux,
+            audioFormat: settings.audioFormat,
+            proxy: settings.proxy,
+            subtitles: settings.subtitles,
+            thumbnail: settings.writeThumbnail,
+            embedThumbnail: settings.embedThumbnail,
+            segments: settings.segments,
+            retries: settings.retries,
+            bufferSize: settings.bufferSize,
+            powerMode: false,
+            ...authData,
+        });
+        setRequeued((prev) => new Set(prev).add(`${log.url}|${log.date}`));
+    };
 
     useEffect(() => {
         handleLoadLogs();
@@ -85,158 +120,147 @@ export function LogsViewer() {
     };
 
     return (
-        <div className="relative w-full h-full p-10 overflow-y-auto overflow-x-hidden scrollbar-panel max-md:px-4 max-md:py-6 max-[480px]:px-3 max-[480px]:py-4">
-            <div className="w-full max-w-[800px] mx-auto animate-fade-in-up">
-                <div className="w-full">
-                    {/* Actions Section */}
-                    <div className="mb-8 pb-8 border-b border-white/[0.04] last:mb-0 last:pb-0 last:border-b-0">
-                        <div className="flex items-center gap-2 mb-5">
-                            <div className="text-white/40 text-lg">
-                                <FileText size={20} />
-                            </div>
-                            <h2 className="text-[11px] font-semibold text-white/50 tracking-[0.08em] uppercase">Download Logs</h2>
-                        </div>
-
-                        <div className="flex flex-wrap gap-3 max-md:flex-col">
-                            <button
-                                onClick={openLogsFolder}
-                                className="flex items-center gap-2 px-4 py-2.5 bg-white/[0.04] border border-white/[0.08] rounded-[10px] text-white/70 text-[13px] font-medium cursor-pointer transition-all duration-200 font-[inherit] hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/90 max-md:justify-center"
-                            >
-                                <FolderOpen size={16} />
-                                Open Logs Folder
-                            </button>
-                            <button
-                                onClick={handleLoadLogs}
-                                className="flex items-center gap-2 px-4 py-2.5 bg-white/[0.04] border border-white/[0.08] rounded-[10px] text-white/70 text-[13px] font-medium cursor-pointer transition-all duration-200 font-[inherit] hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/90 disabled:opacity-50 disabled:cursor-not-allowed max-md:justify-center"
-                                disabled={isLoading}
-                            >
-                                <RotateCcw size={16} />
-                                {isLoading ? 'Loading...' : 'Reload Logs'}
-                            </button>
-                            <button
-                                onClick={handleClearLogs}
-                                className="flex items-center gap-2 px-4 py-2.5 bg-white/[0.04] border border-red-500/20 rounded-[10px] text-red-500/80 text-[13px] font-medium cursor-pointer transition-all duration-200 font-[inherit] hover:bg-red-500/5 hover:border-red-500/30 hover:text-red-500/90 max-md:justify-center"
-                            >
-                                <Trash2 size={16} />
-                                Clear All Logs
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* Filter and Sort Section */}
-                    {logs.length > 0 && (
-                        <div className="mb-8 pb-8 border-b border-white/[0.04] last:mb-0 last:pb-0 last:border-b-0">
-                            <div className="flex items-center gap-2 mb-5">
-                                <div className="text-white/40 text-lg">
-                                    <Filter size={20} />
-                                </div>
-                                <h2 className="text-[11px] font-semibold text-white/50 tracking-[0.08em] uppercase">Filter & Sort</h2>
-                            </div>
-
-                            <div className="flex flex-wrap justify-between items-center gap-4 max-md:flex-col max-md:items-stretch max-md:gap-3">
-                                <div className="flex flex-wrap gap-2 max-[480px]:flex-col max-[480px]:w-full">
-                                    <button
-                                        onClick={() => setFilter('all')}
-                                        className={`flex items-center gap-1.5 px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-white/60 text-xs font-medium cursor-pointer transition-all duration-200 font-[inherit] whitespace-nowrap hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/80 max-[480px]:justify-center max-[480px]:w-full ${filter === 'all' ? 'bg-blue-500/15 border-blue-500/30 text-blue-500/90' : ''}`}
-                                    >
-                                        All ({getFilterCount('all')})
-                                    </button>
-                                    <button
-                                        onClick={() => setFilter('success')}
-                                        className={`flex items-center gap-1.5 px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-white/60 text-xs font-medium cursor-pointer transition-all duration-200 font-[inherit] whitespace-nowrap hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/80 max-[480px]:justify-center max-[480px]:w-full ${filter === 'success' ? 'bg-blue-500/15 border-blue-500/30 text-blue-500/90' : ''}`}
-                                    >
-                                        <CheckCircle size={14} />
-                                        Success ({getFilterCount('success')})
-                                    </button>
-                                    <button
-                                        onClick={() => setFilter('failed')}
-                                        className={`flex items-center gap-1.5 px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-white/60 text-xs font-medium cursor-pointer transition-all duration-200 font-[inherit] whitespace-nowrap hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/80 max-[480px]:justify-center max-[480px]:w-full ${filter === 'failed' ? 'bg-blue-500/15 border-blue-500/30 text-blue-500/90' : ''}`}
-                                    >
-                                        <XCircle size={14} />
-                                        Failed ({getFilterCount('failed')})
-                                    </button>
-                                </div>
-
-                                <div className="flex gap-2 max-md:justify-center">
-                                    <button
-                                        onClick={toggleSort}
-                                        className="flex items-center gap-1.5 px-3 py-2 bg-white/[0.04] border border-white/[0.08] rounded-lg text-white/60 text-xs font-medium cursor-pointer transition-all duration-200 font-[inherit] whitespace-nowrap hover:bg-white/[0.06] hover:border-white/[0.12] hover:text-white/80"
-                                    >
-                                        {getSortIcon()}
-                                        Date {sort === 'date-desc' ? '(Newest)' : '(Oldest)'}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Logs List Section */}
-                    <div className="mb-8 pb-8 border-b border-white/[0.04] last:mb-0 last:pb-0 last:border-b-0">
-                        <div className="flex items-center gap-2 mb-5">
-                            <div className="text-white/40 text-lg">
-                                <Calendar size={20} />
-                            </div>
-                            <h2 className="text-[11px] font-semibold text-white/50 tracking-[0.08em] uppercase">Recent Downloads</h2>
-                        </div>
-
-                        <div className="flex flex-col gap-3">
-                            {filteredAndSortedLogs.length === 0 ? (
-                                <div className="flex flex-col items-center justify-center py-[60px] px-5 text-center">
-                                    {logs.length === 0 ? (
-                                        <>
-                                            <FileText size={48} className="text-white/20 mb-4" />
-                                            <div className="text-base font-medium text-white/70 mb-2">No download logs found</div>
-                                            <div className="text-sm text-white/40">Your download history will appear here</div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Filter size={48} className="text-white/20 mb-4" />
-                                            <div className="text-base font-medium text-white/70 mb-2">No logs match your filter</div>
-                                            <div className="text-sm text-white/40">Try adjusting your filter criteria</div>
-                                        </>
-                                    )}
-                                </div>
-                            ) : (
-                                filteredAndSortedLogs.map((log, index) => (
-                                    <div key={index} className="flex items-start gap-4 p-4 bg-white/[0.02] border border-white/[0.06] rounded-xl transition-all duration-200 hover:bg-white/[0.04] hover:border-white/[0.08] max-md:p-3 max-[480px]:gap-3">
-                                        <div className="shrink-0 mt-0.5 max-[480px]:self-start max-[480px]:mt-0">
-                                            {log.result === 'success' ? (
-                                                <CheckCircle size={20} className="text-green-500/80" />
-                                            ) : (
-                                                <XCircle size={20} className="text-red-500/80" />
-                                            )}
-                                        </div>
-
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex justify-between items-start gap-4 mb-2 max-md:flex-col max-md:gap-2 max-md:items-stretch">
-                                                <div className="flex items-center gap-2 text-sm font-medium text-white/90 min-w-0 flex-1" title={log.url}>
-                                                    <Link size={14} className="shrink-0 text-white/40 max-[480px]:hidden" />
-                                                    <span className="overflow-hidden text-ellipsis whitespace-nowrap min-w-0 max-[480px]:text-[13px]">{log.url}</span>
-                                                </div>
-                                                <div className="text-xs text-white/50 whitespace-nowrap font-medium max-md:text-[11px] max-md:text-left">
-                                                    {formatDate(log.date)}
-                                                </div>
-                                            </div>
-
-                                            <div className="flex justify-between items-center gap-4 max-md:flex-col max-md:items-stretch max-md:gap-1.5">
-                                                <div className="flex items-center gap-1.5 text-xs text-white/40 min-w-0 flex-1" title={log.folder}>
-                                                    <Folder size={12} className="shrink-0" />
-                                                    <span className="overflow-hidden text-ellipsis whitespace-nowrap min-w-0">{log.folder}</span>
-                                                </div>
-                                                <div className="text-xs text-white/60 text-right max-w-[200px] overflow-hidden text-ellipsis whitespace-nowrap max-md:text-left max-md:max-w-none max-md:text-[11px]">
-                                                    {log.result === 'success'
-                                                        ? log.filename || 'Downloaded'
-                                                        : log.error || 'Unknown error'}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))
-                            )}
-                        </div>
-                    </div>
+        <div className="w-full">
+            {/* Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6 max-md:flex-col max-md:items-stretch">
+                <div className="flex flex-wrap gap-2 max-md:justify-center">
+                    <button
+                        onClick={openLogsFolder}
+                        className="tactile inline-flex items-center gap-2 h-9 px-3.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-[13px] text-white/70 border border-white/[0.06] max-md:justify-center"
+                    >
+                        <FolderOpen size={15} />
+                        Open Folder
+                    </button>
+                    <button
+                        onClick={handleLoadLogs}
+                        className="tactile inline-flex items-center gap-2 h-9 px-3.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-[13px] text-white/70 border border-white/[0.06] disabled:opacity-50 disabled:cursor-not-allowed max-md:justify-center"
+                        disabled={isLoading}
+                    >
+                        <RotateCw size={15} className={isLoading ? 'animate-spin' : ''} />
+                        {isLoading ? 'Loading…' : 'Refresh'}
+                    </button>
                 </div>
+                <button
+                    onClick={handleClearLogs}
+                    className="tactile inline-flex items-center gap-2 h-9 px-3.5 rounded-lg bg-red-500/[0.08] hover:bg-red-500/[0.14] text-[13px] text-red-300 border border-red-500/20 max-md:justify-center"
+                >
+                    <Trash2 size={15} />
+                    Clear All
+                </button>
             </div>
+
+            {/* Filter & sort */}
+            {logs.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5 max-md:flex-col max-md:items-stretch">
+                    <div className="flex flex-wrap gap-2 max-[480px]:w-full">
+                        <button
+                            onClick={() => setFilter('all')}
+                            className={`tactile inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border whitespace-nowrap ${filter === 'all' ? 'bg-blue-500/15 border-blue-400/30 text-blue-200' : 'bg-white/[0.04] border-white/[0.06] text-white/55 hover:bg-white/[0.07] hover:text-white/80'} max-[480px]:flex-1 max-[480px]:justify-center`}
+                        >
+                            All
+                            <span className="text-[10px] opacity-70 tabular-nums">{getFilterCount('all')}</span>
+                        </button>
+                        <button
+                            onClick={() => setFilter('success')}
+                            className={`tactile inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border whitespace-nowrap ${filter === 'success' ? 'bg-blue-500/15 border-blue-400/30 text-blue-200' : 'bg-white/[0.04] border-white/[0.06] text-white/55 hover:bg-white/[0.07] hover:text-white/80'} max-[480px]:flex-1 max-[480px]:justify-center`}
+                        >
+                            <CheckCircle size={13} />
+                            Success
+                            <span className="text-[10px] opacity-70 tabular-nums">{getFilterCount('success')}</span>
+                        </button>
+                        <button
+                            onClick={() => setFilter('failed')}
+                            className={`tactile inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border whitespace-nowrap ${filter === 'failed' ? 'bg-blue-500/15 border-blue-400/30 text-blue-200' : 'bg-white/[0.04] border-white/[0.06] text-white/55 hover:bg-white/[0.07] hover:text-white/80'} max-[480px]:flex-1 max-[480px]:justify-center`}
+                        >
+                            <XCircle size={13} />
+                            Failed
+                            <span className="text-[10px] opacity-70 tabular-nums">{getFilterCount('failed')}</span>
+                        </button>
+                    </div>
+
+                    <button
+                        onClick={toggleSort}
+                        className="tactile inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border bg-white/[0.04] border-white/[0.06] text-white/55 hover:bg-white/[0.07] hover:text-white/80 whitespace-nowrap max-md:justify-center"
+                    >
+                        {getSortIcon()}
+                        {sort === 'date-desc' ? 'Newest' : 'Oldest'}
+                    </button>
+                </div>
+            )}
+
+            {/* Log list */}
+            {filteredAndSortedLogs.length === 0 ? (
+                <div className="glass-card rounded-lg flex flex-col items-center justify-center text-center py-20 px-6">
+                    {logs.length === 0 ? (
+                        <>
+                            <FileText className="w-10 h-10 text-white/15 mb-4" />
+                            <div className="text-sm text-white/40">No downloads yet</div>
+                            <div className="text-xs text-white/25 mt-1">Your download history will appear here</div>
+                        </>
+                    ) : (
+                        <>
+                            <Filter className="w-10 h-10 text-white/15 mb-4" />
+                            <div className="text-sm text-white/40">No logs match your filter</div>
+                            <div className="text-xs text-white/25 mt-1">Try adjusting the filters above</div>
+                        </>
+                    )}
+                </div>
+            ) : (
+                <div className="space-y-2">
+                    {filteredAndSortedLogs.map((log, index) => (
+                        <div key={index} className="glass-card rounded-lg p-4 flex items-start gap-3.5 max-[480px]:gap-3">
+                            <span
+                                className={`shrink-0 mt-1.5 w-2 h-2 rounded-full ${log.result === 'success' ? 'bg-emerald-500' : 'bg-red-500'}`}
+                            />
+
+                            <div className="flex-1 min-w-0">
+                                <div className="flex justify-between items-start gap-3 mb-1.5 max-md:flex-col max-md:gap-1.5 max-md:items-stretch">
+                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                        <span className="text-sm text-white/85 truncate" title={log.url}>
+                                            {log.result === 'success' ? (log.filename || log.url) : log.url}
+                                        </span>
+                                        <span
+                                            className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full ${log.result === 'success' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}`}
+                                        >
+                                            {log.result === 'success' ? 'Success' : 'Failed'}
+                                        </span>
+                                    </div>
+                                    <div className="shrink-0 text-xs text-white/40 tabular-nums whitespace-nowrap max-md:text-left">
+                                        {formatDate(log.date)}
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 text-[11px] text-white/35 font-mono min-w-0" title={log.folder}>
+                                    <Folder size={11} className="shrink-0" />
+                                    <span className="truncate">{log.folder}</span>
+                                </div>
+
+                                {log.result !== 'success' && (
+                                    <div className="mt-1.5 flex items-end justify-between gap-3 max-[480px]:flex-col max-[480px]:items-stretch">
+                                        <div className="text-[12px] text-red-300/80 break-words min-w-0">
+                                            {log.error || 'Unknown error'}
+                                        </div>
+                                        {requeued.has(`${log.url}|${log.date}`) ? (
+                                            <span className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border bg-emerald-500/10 border-emerald-400/25 text-emerald-300 max-[480px]:justify-center">
+                                                <Check size={13} />
+                                                Re-queued
+                                            </span>
+                                        ) : (
+                                            <button
+                                                onClick={() => handleRedownload(log)}
+                                                className="tactile shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border bg-blue-500/10 border-blue-400/25 text-blue-200 hover:bg-blue-500/20 max-[480px]:justify-center"
+                                            >
+                                                <Download size={13} />
+                                                Re-download
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }

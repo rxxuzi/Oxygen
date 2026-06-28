@@ -3,6 +3,7 @@ import path from 'path';
 import { setupIpcHandlers } from './ipc-handlers';
 import { ConfigManager } from './config';
 import { AuthManager } from './auth-manager';
+import { YtDlpUpdater } from './ytdlp-updater';
 import Store from 'electron-store';
 
 // Set UTF-8 encoding for console output on Windows
@@ -18,6 +19,12 @@ if (process.platform === 'win32' && process.stdout && process.stdout.setEncoding
 
 console.log('Oxygen: Starting main process...');
 console.log('Oxygen: __dirname:', __dirname);
+
+// Windows: set the App User Model ID so desktop notifications are attributed to
+// Oxygen (and use its icon) instead of the generic electron.exe.
+if (process.platform === 'win32') {
+    app.setAppUserModelId('com.rxxuzi.oxygen');
+}
 
 // Initialize store for settings
 const store = new Store();
@@ -155,6 +162,12 @@ app.whenReady().then(async () => {
         setupIpcHandlers(configManager, authManager);
 
         createWindow();
+
+        // Keep yt-dlp current in the background (non-blocking, fails silently
+        // when offline). yt-dlp must be updated often to keep working.
+        new YtDlpUpdater().checkForUpdates().catch((err) => {
+            console.error('Oxygen: yt-dlp update check failed:', err);
+        });
     } catch (error) {
         console.error('Oxygen: Error during initialization:', error);
     }
