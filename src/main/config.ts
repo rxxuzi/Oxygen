@@ -46,6 +46,7 @@ export class ConfigManager {
             segments: 4,
             retries: 5,
             bufferSize: '16M',
+            chunkSize: '10M',
 
             // Other settings
             proxy: '',

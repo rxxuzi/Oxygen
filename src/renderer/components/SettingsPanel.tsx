@@ -186,7 +186,22 @@ export function SettingsPanel() {
                             placeholder="16K"
                         />
                     </div>
+
+                    <div className="flex flex-col gap-2 w-full">
+                        <label className="text-[13px] font-medium text-white/70">Chunk Size</label>
+                        <input
+                            type="text"
+                            value={settings.chunkSize}
+                            onChange={(e) => updateSettings({ chunkSize: e.target.value.trim() })}
+                            className="glass-input h-11 rounded-lg px-4 text-sm text-white/90 w-full placeholder:text-white/25"
+                            placeholder="Off"
+                        />
+                    </div>
                 </div>
+                <p className="mt-3 text-[12px] text-white/40">
+                    Chunk Size splits each file into smaller HTTP requests (e.g. 10M) so CDNs that cut long
+                    connections (bilibili etc.) don&apos;t abort the download. Leave empty to disable.
+                </p>
             </div>
 
             {/* Thumbnail Settings */}

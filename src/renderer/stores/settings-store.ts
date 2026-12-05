@@ -19,6 +19,7 @@ const defaultSettings: Settings = {
     segments: 4,
     retries: 5,
     bufferSize: '16M',
+    chunkSize: '10M',
     proxy: '',
     subtitles: '',
     writeThumbnail: false,

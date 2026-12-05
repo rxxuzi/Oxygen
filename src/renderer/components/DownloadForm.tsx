@@ -149,6 +149,7 @@ export function DownloadForm() {
             segments: settings.segments,
             retries: settings.retries,
             bufferSize: settings.bufferSize,
+            chunkSize: settings.chunkSize,
             powerMode,
             ...authData,
         };

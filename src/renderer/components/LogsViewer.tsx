@@ -53,6 +53,7 @@ export function LogsViewer() {
             segments: settings.segments,
             retries: settings.retries,
             bufferSize: settings.bufferSize,
+            chunkSize: settings.chunkSize,
             powerMode: false,
             ...authData,
         });

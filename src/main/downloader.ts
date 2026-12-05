@@ -6,6 +6,9 @@ import {DownloadOptions, DownloadProgress, DownloadResult, VideoMux} from '../sh
 import {StreamInterceptor} from './stream-interceptor';
 import {YtDlpUpdater} from './ytdlp-updater';
 
+// Waits before each app-level re-run of yt-dlp after a transient error.
+const TRANSIENT_RETRY_DELAYS_MS = [3000, 8000, 15000];
+
 export class Downloader {
     private ytDlpPath: string;
     private readonly ffmpegPath: string;
@@ -13,6 +16,8 @@ export class Downloader {
     // Active yt-dlp processes keyed by download id, so multiple downloads can
     // run in parallel and be cancelled individually.
     private processes = new Map<string, any>();
+    // Ids cancelled by the user, so transient-error retries don't revive them.
+    private cancelled = new Set<string>();
 
     constructor() {
         const platform = process.platform === 'win32' ? 'win32' :
@@ -34,6 +39,7 @@ export class Downloader {
     ): Promise<DownloadResult> {
         // Prefer the auto-updated user copy of yt-dlp when available.
         this.ytDlpPath = await this.updater.getActivePath();
+        this.cancelled.delete(id);
 
         // Mux strategy: 'copy' is fast but fails on some codec/container combos
         // (e.g. AV1 → MOV). 'auto' tries copy first and re-encodes on a
@@ -77,7 +83,7 @@ export class Downloader {
                 // Create output directory if it doesn't exist
                 await fs.mkdir(options.outputPath, { recursive: true });
 
-                return await this.executeDownload(id, args, options, progressCallback);
+                return await this.executeWithTransientRetry(id, args, options, progressCallback);
             } catch (error) {
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 
@@ -109,6 +115,51 @@ export class Downloader {
         }
 
         throw new Error('All download strategies failed');
+    }
+
+    /**
+     * Re-run yt-dlp when it gives up on a transient CDN error (e.g. bilibili's
+     * HTTP 567). yt-dlp's own --retries hit the same stream URL, which keeps
+     * failing on a bad CDN node; a fresh run re-extracts the URLs (often landing
+     * on another node) and resumes from the existing .part files.
+     */
+    private async executeWithTransientRetry(
+        id: string,
+        args: string[],
+        options: DownloadOptions,
+        progressCallback: (progress: DownloadProgress) => void
+    ): Promise<DownloadResult> {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await this.executeDownload(id, args, options, progressCallback);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                if (
+                    this.cancelled.has(id) ||
+                    attempt >= TRANSIENT_RETRY_DELAYS_MS.length ||
+                    !this.isTransientError(message)
+                ) {
+                    throw error;
+                }
+
+                const delay = TRANSIENT_RETRY_DELAYS_MS[attempt];
+                console.warn(
+                    `[Download] Transient error, re-running yt-dlp in ${delay}ms ` +
+                    `(${attempt + 1}/${TRANSIENT_RETRY_DELAYS_MS.length})`
+                );
+                progressCallback({
+                    percent: 0, downloadedBytes: 0, totalBytes: 0, speed: '0',
+                    eta: `Retrying (${attempt + 1}/${TRANSIENT_RETRY_DELAYS_MS.length})...`,
+                    filename: '',
+                });
+                await new Promise((r) => setTimeout(r, delay));
+                if (this.cancelled.has(id)) throw error;
+            }
+        }
+    }
+
+    private isTransientError(message: string): boolean {
+        return /HTTP Error (5\d\d|429)|IncompleteRead|Connection reset|timed out/i.test(message);
     }
 
     private isConversionError(message: string): boolean {
@@ -149,6 +200,10 @@ export class Downloader {
 
         if (msg.includes('requested format is not available') || msg.includes('no video formats found')) {
             return 'No downloadable format was found for the selected options. Try a different format/quality, or update yt-dlp (it auto-updates on startup — restart the app to retry).';
+        }
+
+        if (msg.includes('http error 567')) {
+            return 'The video CDN kept rejecting the download (HTTP 567, common on bilibili). Try again later, or lower Settings → Download → Chunk Size (e.g. 5M).';
         }
 
         if (msg.includes('conversion failed') || msg.includes('postprocessing')) {
@@ -282,7 +337,8 @@ export class Downloader {
         if (options.cookieFile) {
             args.push('--cookies', options.cookieFile);
         }
-        
+        this.addResilienceOptions(args, options);
+
         args.push(url);
         return args;
     }
@@ -456,7 +512,8 @@ export class Downloader {
         if (options.cookieFile) {
             args.push('--cookies', options.cookieFile);
         }
-        
+        this.addResilienceOptions(args, options);
+
         args.push(url);
         return args;
     }
@@ -606,6 +663,21 @@ export class Downloader {
         args.push('--concurrent-fragments', options.segments?.toString() || '4');
         args.push('--retries', options.retries?.toString() || '5');
         args.push('--buffer-size', options.bufferSize || '16K');
+        this.addResilienceOptions(args, options);
+    }
+
+    /**
+     * Options that help downloads survive flaky CDNs: split plain HTTP files
+     * into ranged chunks (CDNs like bilibili's PCDN cut long connections with
+     * HTTP 567) and back off between yt-dlp's internal retries.
+     */
+    private addResilienceOptions(args: string[], options: DownloadOptions): void {
+        const chunkSize = options.chunkSize?.trim();
+        if (chunkSize && /^\d+(\.\d+)?[KMG]?i?B?$/i.test(chunkSize)) {
+            args.push('--http-chunk-size', chunkSize);
+        }
+        args.push('--retry-sleep', 'http:exp=1:20');
+        args.push('--retry-sleep', 'fragment:exp=1:20');
     }
 
     private addAdditionalOptionsWithoutCookies(args: string[], options: DownloadOptions): void {
@@ -640,6 +712,7 @@ export class Downloader {
         args.push('--concurrent-fragments', Math.min(options.segments || 4, 2).toString());
         args.push('--retries', options.retries?.toString() || '3');
         args.push('--buffer-size', options.bufferSize || '8K');
+        this.addResilienceOptions(args, options);
     }
 
     async downloadWithPowerMode(
@@ -655,6 +728,7 @@ export class Downloader {
 
         // Prefer the auto-updated user copy of yt-dlp when available.
         this.ytDlpPath = await this.updater.getActivePath();
+        this.cancelled.delete(id);
 
         const interceptor = new StreamInterceptor();
 
@@ -752,10 +826,11 @@ export class Downloader {
         // Performance
         args.push('--concurrent-fragments', (options.segments || 4).toString());
         args.push('--retries', (options.retries || 5).toString());
+        this.addResilienceOptions(args, options);
 
         args.push(streamUrl);
 
-        return this.executeDownload(id, args, options, progressCallback);
+        return this.executeWithTransientRetry(id, args, options, progressCallback);
     }
 
     private sanitizeTitle(raw: string): string {
@@ -789,6 +864,7 @@ export class Downloader {
     }
 
     cancel(id: string): void {
+        this.cancelled.add(id);
         const proc = this.processes.get(id);
         if (proc) {
             proc.kill('SIGTERM');
@@ -797,7 +873,8 @@ export class Downloader {
     }
 
     cancelAll(): void {
-        for (const proc of this.processes.values()) {
+        for (const [id, proc] of this.processes) {
+            this.cancelled.add(id);
             proc.kill('SIGTERM');
         }
         this.processes.clear();

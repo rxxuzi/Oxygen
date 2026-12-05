@@ -26,6 +26,8 @@ export interface DownloadOptions {
     segments?: number;
     retries?: number;
     bufferSize?: string;
+    // yt-dlp --http-chunk-size (e.g. '10M'); empty disables chunking
+    chunkSize?: string;
     powerMode?: boolean;
     videoMux?: VideoMux;
 }
@@ -64,6 +66,7 @@ export interface Settings {
     segments: number;
     retries: number;
     bufferSize: string;
+    chunkSize: string;
 
     // Other settings
     proxy: string;
